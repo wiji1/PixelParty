@@ -2,17 +2,19 @@ package dev.wiji.pixelparty.controllers;
 
 import dev.wiji.pixelparty.PixelParty;
 import dev.wiji.pixelparty.util.MetaDataUtil;
-import net.minecraft.server.v1_8_R3.IChatBaseComponent;
-import net.minecraft.server.v1_8_R3.PacketPlayOutTitle;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
+import net.kyori.adventure.title.Title;
 import org.bukkit.Bukkit;
-import org.bukkit.ChatColor;
-import org.bukkit.craftbukkit.v1_8_R3.entity.CraftPlayer;
 import org.bukkit.entity.Player;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 
 public class TitleManager {
+
+	private static final LegacyComponentSerializer LEGACY_SERIALIZER = LegacyComponentSerializer.legacyAmpersand();
 
 	public static void displayEndTitle() {
 		List<UUID> alivePlayers = PixelParty.gameManager.alivePlayers;
@@ -21,7 +23,7 @@ public class TitleManager {
 		String subtitle;
 
 		if(alivePlayers.size() == 1) {
-			title = MetaDataUtil.getDisplayName(alivePlayers.get(0));
+			title = MetaDataUtil.getDisplayName(alivePlayers.getFirst());
 			subtitle = "&7is the winner of this game!";
 		} else if(alivePlayers.size() == 2) {
 			title = MetaDataUtil.getDisplayName(alivePlayers.get(0)) + " &f& " +
@@ -32,36 +34,23 @@ public class TitleManager {
 			subtitle = "&e" + alivePlayers.size() + " &7players won this game!";
 		}
 
-		displayTitle(title, 10 * 20);
-		displaySubTitle(subtitle, 10 * 20);
-	}
+		Component titleComponent = LEGACY_SERIALIZER.deserialize(title);
+		Component subtitleComponent = LEGACY_SERIALIZER.deserialize(subtitle);
 
-
-	public static void displayTitle(String message, int length) {
+		Title titleObject = Title.title(titleComponent, subtitleComponent,
+			Title.Times.times(
+				Duration.ofMillis(5 * 50L),
+				Duration.ofMillis(10 * 20 * 50L),
+				Duration.ofMillis(5 * 50L)
+			)
+		);
 
 		for(Player player : Bukkit.getOnlinePlayers()) {
-			IChatBaseComponent chatTitle = IChatBaseComponent.ChatSerializer.a("{\"text\": \"" +
-					ChatColor.translateAlternateColorCodes('&', message) + "\"}");
-
-			PacketPlayOutTitle title = new PacketPlayOutTitle(PacketPlayOutTitle.EnumTitleAction.TITLE, chatTitle);
-			PacketPlayOutTitle titleLength = new PacketPlayOutTitle(5, length, 5);
-
-			((CraftPlayer) player).getHandle().playerConnection.sendPacket(title);
-			((CraftPlayer) player).getHandle().playerConnection.sendPacket(title);
+			player.showTitle(titleObject);
 		}
-
 	}
 
-	public static void displaySubTitle(String message, int length) {
-		for(Player player : Bukkit.getOnlinePlayers()) {
-			IChatBaseComponent chatSubTitle = IChatBaseComponent.ChatSerializer.a("{\"text\": \"" +
-					ChatColor.translateAlternateColorCodes('&', message) + "\"}");
-
-			PacketPlayOutTitle subtitle = new PacketPlayOutTitle(PacketPlayOutTitle.EnumTitleAction.SUBTITLE, chatSubTitle);
-			PacketPlayOutTitle subTitleLength = new PacketPlayOutTitle(5, length, 5);
-
-			((CraftPlayer) player).getHandle().playerConnection.sendPacket(subtitle);
-			((CraftPlayer) player).getHandle().playerConnection.sendPacket(subTitleLength);
-		}
+	public static void clearTitle(Player player) {
+		player.clearTitle();
 	}
 }

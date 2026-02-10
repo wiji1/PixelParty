@@ -48,7 +48,7 @@ public class FloorSelectGUI extends GUI {
 				ItemMeta meta = item.getItemMeta();
 
 				if(isSelected) {
-					meta.addEnchant(Enchantment.DURABILITY, 1, true);
+					meta.addEnchant(Enchantment.UNBREAKING, 1, true);
 					meta.addItemFlags(ItemFlag.HIDE_ENCHANTS);
 				}
 
@@ -73,7 +73,7 @@ public class FloorSelectGUI extends GUI {
 					GameSound.CLICK.play(player);
 				}).setItem();
 
-				ItemStack selectAll = new ItemStack(Material.STAINED_CLAY, 1, (byte) 5);
+				ItemStack selectAll = new ItemStack(Material.LIME_TERRACOTTA, 1);
 				ItemMeta selectAllMeta = selectAll.getItemMeta();
 				selectAllMeta.setDisplayName(ChatColor.GREEN + "Select All");
 				selectAll.setItemMeta(selectAllMeta);
@@ -86,7 +86,7 @@ public class FloorSelectGUI extends GUI {
 					setItems();
 				}).setItem();
 
-				ItemStack deselectAll = new ItemStack(Material.STAINED_CLAY, 1, (byte) 14);
+				ItemStack deselectAll = new ItemStack(Material.RED_TERRACOTTA, 1);
 				ItemMeta deselectAllMeta = deselectAll.getItemMeta();
 				deselectAllMeta.setDisplayName(ChatColor.RED + "Deselect All");
 				deselectAll.setItemMeta(deselectAllMeta);
@@ -98,7 +98,7 @@ public class FloorSelectGUI extends GUI {
 				}).setItem();
 
 				for(int j = getInventory().getSize() - 18; j < getInventory().getSize() - 9; j++) {
-					ItemStack filler = new ItemStack(Material.STAINED_GLASS_PANE, 1, (byte) 7);
+					ItemStack filler = new ItemStack(Material.GRAY_STAINED_GLASS_PANE, 1);
 					ItemMeta fillerMeta = filler.getItemMeta();
 					fillerMeta.setDisplayName(" ");
 					filler.setItemMeta(fillerMeta);
@@ -131,7 +131,5 @@ public class FloorSelectGUI extends GUI {
 		public void onClose(InventoryCloseEvent event) {
 
 		}
-
-
 	}
 }

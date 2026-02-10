@@ -64,18 +64,17 @@ public class TableStructure {
 
 		System.out.println(initial);
 
-		try {
-			PreparedStatement stmt = table.connection.prepareStatement(initial.toString());
+		try (Connection conn = table.connectionInfo.getConnection();
+		     PreparedStatement stmt = conn.prepareStatement(initial.toString())) {
 			stmt.execute();
-
 		} catch(SQLException e) {
 			throw new RuntimeException(e);
 		}
 	}
 
 	private boolean checkIfExists(SQLTable table) {
-		try {
-			PreparedStatement check = table.connection.prepareStatement("ALTER TABLE " + table.tableName);
+		try (Connection conn = table.connectionInfo.getConnection();
+		     PreparedStatement check = conn.prepareStatement("ALTER TABLE " + table.tableName)) {
 			check.execute();
 		} catch(SQLException e) {
 			return false;
@@ -89,22 +88,14 @@ public class TableStructure {
 	}
 
 	private String getColumnTypeName(Clazz clazz, int varcharLength) {
-		switch(clazz) {
-			case String:
-				return "VARCHAR(" + varcharLength + ")";
-			case Integer:
-				return "INT";
-			case Long:
-				return "BIGINT";
-			case Double:
-				return "DOUBLE";
-			case Float:
-				return "FLOAT";
-			case Boolean:
-				return "BOOLEAN";
-			default:
-				throw new RuntimeException("Unknown type: " + clazz);
-		}
+		return switch(clazz) {
+			case String -> "VARCHAR(" + varcharLength + ")";
+			case Integer -> "INT";
+			case Long -> "BIGINT";
+			case Double -> "DOUBLE";
+			case Float -> "FLOAT";
+			case Boolean -> "BOOLEAN";
+		};
 	}
 
 	private Class<?> getColumnClass(String name) {
@@ -117,18 +108,16 @@ public class TableStructure {
 
 	private List<TableColumn> getExistingColumns(SQLTable table) {
 		List<TableColumn> result = new ArrayList<>();
-		try {
-			PreparedStatement stmt = table.connection.prepareStatement("SELECT * FROM " + table.tableName + "");
+		try (Connection conn = table.connectionInfo.getConnection();
+		     PreparedStatement stmt = conn.prepareStatement("SELECT * FROM " + table.tableName + "");
+		     ResultSet rs = stmt.executeQuery()) {
 
-			ResultSet rs = stmt.executeQuery();
-
-			DatabaseMetaData dbm = table.connection.getMetaData();
+			DatabaseMetaData dbm = conn.getMetaData();
 			ResultSet columnRs = dbm.getPrimaryKeys(null, null, table.tableName);
 			List<String> primaryColumns = new ArrayList<>();
 
-			while(columnRs.next()) {
-				primaryColumns.add(columnRs.getString("COLUMN_NAME"));
-			}
+			while(columnRs.next()) primaryColumns.add(columnRs.getString("COLUMN_NAME"));
+			columnRs.close();
 
 			ResultSetMetaData metaData = rs.getMetaData();
 			for(int i = 0; i < metaData.getColumnCount(); i++) {

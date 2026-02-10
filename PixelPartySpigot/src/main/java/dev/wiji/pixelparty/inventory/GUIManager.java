@@ -1,8 +1,6 @@
 package dev.wiji.pixelparty.inventory;
 
-import de.tr7zw.nbtapi.NBTItem;
 import dev.wiji.pixelparty.PixelParty;
-import dev.wiji.pixelparty.enums.NBTTag;
 import dev.wiji.pixelparty.util.Misc;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -13,8 +11,6 @@ import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.scheduler.BukkitRunnable;
-
-import java.util.Map;
 
 public class GUIManager implements Listener {
 	private static ItemStack back;
@@ -59,16 +55,11 @@ public class GUIManager implements Listener {
 
 		ItemStack itemStack = event.getCurrentItem();
 		if(Misc.isAirOrNull(itemStack)) return;
-		NBTItem nbtItem = new NBTItem(itemStack);
-		if(!nbtItem.hasKey(NBTTag.ITEM_TAG.getRef())) return;
-		String tag = nbtItem.getString(NBTTag.ITEM_TAG.getRef());
-		for(Map.Entry<String, InventoryPanel.TaggedItem> entry : guiPanel.taggedItemMap.entrySet()) {
-			String testTag = entry.getKey();
-			InventoryPanel.TaggedItem taggedItem = entry.getValue();
-			if(!tag.equals(testTag)) continue;
-			if(taggedItem.getCallback() != null) taggedItem.getCallback().accept(event);
-			break;
-		}
+		String tag = guiPanel.getTagFromItem(itemStack);
+		if(tag == null) return;
+
+		InventoryPanel.TaggedItem taggedItem = guiPanel.taggedItemMap.get(tag);
+		if(taggedItem != null && taggedItem.getCallback() != null) taggedItem.getCallback().accept(event);
 	}
 
 	@EventHandler

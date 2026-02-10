@@ -1,19 +1,16 @@
 package dev.wiji.pixelparty.controllers;
 
+import com.xxmicloxx.NoteBlockAPI.model.RepeatMode;
+import com.xxmicloxx.NoteBlockAPI.model.Song;
+import com.xxmicloxx.NoteBlockAPI.songplayer.RadioSongPlayer;
+import com.xxmicloxx.NoteBlockAPI.utils.NBSDecoder;
 import dev.wiji.pixelparty.PixelParty;
 import dev.wiji.pixelparty.enums.GameSound;
 import dev.wiji.pixelparty.enums.Skin;
 import dev.wiji.pixelparty.playerdata.PixelPlayer;
 import dev.wiji.pixelparty.util.MetaDataUtil;
-import dev.wiji.pixelparty.util.SkinUtil;
-import net.raphimc.noteblocklib.NoteBlockLib;
-import net.raphimc.noteblocklib.model.Note;
-import net.raphimc.noteblocklib.model.Song;
-import net.raphimc.noteblocklib.player.ISongPlayerCallback;
-import net.raphimc.noteblocklib.player.SongPlayer;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
-import org.bukkit.Sound;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
@@ -26,141 +23,124 @@ import org.bukkit.scheduler.BukkitRunnable;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class MusicManager implements Listener {
-
-	public SongPlayer musicPlayer;
+	private final Map<UUID, RadioSongPlayer> playerMusicPlayers = new ConcurrentHashMap<>();
+	private Song currentSong;
+	private boolean initialized = false;
+	private boolean musicActive = false;
+	private short currentTick = 0;
 
 	public double volumeModifier = 0;
 
+	public void initialize() {
+		if (initialized) return;
+
+		File musicFolder = new File(PixelParty.INSTANCE.getDataFolder(), "music");
+		if (!musicFolder.exists()) {
+			musicFolder.mkdirs();
+			return;
+		}
+
+		File[] nbsFiles = musicFolder.listFiles((dir, name) -> name.endsWith(".nbs"));
+		if (nbsFiles == null || nbsFiles.length == 0) return;
+
+		File songFile = nbsFiles[0];
+		currentSong = NBSDecoder.parse(songFile);
+
+		initialized = true;
+	}
+
 	public void playMusic() {
+		initialize();
 
-		File musicFolder = new File(PixelParty.INSTANCE.getDataFolder().getPath() + "/songs/");
-		File[] musicFiles = musicFolder.listFiles();
+		if (currentSong == null || musicActive) return;
 
-		if(musicFiles == null) return;
+		musicActive = true;
+		currentTick = 0;
 
-		File musicFile = musicFiles[(int) (Math.random() * musicFiles.length)];
+		for (Player player : Bukkit.getOnlinePlayers()) addPlayer(player);
+		startSyncTask();
 
-		try {
-			Song<?, ?, ?> song = NoteBlockLib.readSong(musicFile);
+		startVolumeChange(false);
+	}
 
-			musicPlayer = new SongPlayer(song.getView(), new ISongPlayerCallback() {
-				@Override
-				public void playNote(Note note) {
+	private void startSyncTask() {
+		new BukkitRunnable() {
+			@Override
+			public void run() {
+				if (!musicActive || playerMusicPlayers.isEmpty()) {
+					cancel();
+					return;
+				}
 
-					for(Player player : Bukkit.getOnlinePlayers()) {
-						player.playSound(player.getLocation(), getSound(note.getInstrument()), getVolume(player), convertToFloat(note.getKey()));
+				for (RadioSongPlayer rsp : playerMusicPlayers.values()) {
+					if (rsp.isPlaying()) {
+						currentTick = rsp.getTick();
+						break;
 					}
 				}
+			}
+		}.runTaskTimer(PixelParty.INSTANCE, 20, 20);
+	}
 
-				@Override
-				public boolean shouldLoop() {
-					return true;
-				}
-			});
+	public void addPlayer(Player player) {
+		if (!musicActive || currentSong == null) return;
 
-			musicPlayer.play();
-			startVolumeChange(false);
-		} catch(Exception e) {
-			throw new RuntimeException(e);
+		UUID uuid = player.getUniqueId();
+		if (playerMusicPlayers.containsKey(uuid)) return;
+
+		RadioSongPlayer rsp = new RadioSongPlayer(currentSong);
+		rsp.setAutoDestroy(false);
+		rsp.setRepeatMode(RepeatMode.ONE);
+		rsp.addPlayer(player);
+
+		PixelPlayer pixelPlayer = PixelPlayer.getPixelPlayer(player);
+		if (pixelPlayer.pausedMusic) rsp.setVolume((byte) 0);
+		else rsp.setVolume(pixelPlayer.volume.byteValue());
+
+		if (currentTick > 0) rsp.setTick(currentTick);
+
+		rsp.setPlaying(true);
+		playerMusicPlayers.put(uuid, rsp);
+	}
+
+	public void removePlayer(Player player) {
+		UUID uuid = player.getUniqueId();
+		RadioSongPlayer rsp = playerMusicPlayers.remove(uuid);
+		if (rsp != null) {
+			rsp.setPlaying(false);
+			rsp.destroy();
 		}
 	}
 
 	public void pauseMusic() {
-		musicPlayer.setPaused(true);
+		for (RadioSongPlayer rsp : playerMusicPlayers.values()) {
+			if (rsp.isPlaying()) rsp.setPlaying(false);
+		}
 	}
 
 	public void resumeMusic() {
-		musicPlayer.setPaused(false);
-	}
-
-	public static float convertToFloat(int number) {
-
-		switch(number) {
-			case 33:
-				return 0.5F;
-			case 34:
-				return 0.53F;
-			case 35:
-				return 0.56F;
-			case 36:
-				return 0.6F;
-			case 37:
-				return 0.63F;
-			case 38:
-				return 0.67F;
-			case 39:
-				return 0.7F;
-			case 40:
-				return 0.75F;
-			case 41:
-				return 0.80F;
-			case 42:
-				return 0.85F;
-			case 43:
-				return 0.9F;
-			case 44:
-				return 0.95F;
-			case 45:
-				return 1F;
-			case 46:
-				return 1.06F;
-			case 47:
-				return 1.12F;
-			case 48:
-				return 1.20F;
-			case 49:
-				return 1.26F;
-			case 50:
-				return 1.34F;
-			case 51:
-				return 1.42F;
-			case 52:
-				return 1.5F;
-			case 53:
-				return 1.6F;
-			case 54:
-				return 1.68F;
-			case 55:
-				return 1.78F;
-			case 56:
-				return 1.88F;
-			case 57:
-				return 2F;
-			default:
-				return 1F;
+		for (RadioSongPlayer rsp : playerMusicPlayers.values()) {
+			if (!rsp.isPlaying()) rsp.setPlaying(true);
 		}
 	}
 
-	public Sound getSound(byte instrumentID) {
-
-		switch(instrumentID) {
-			case 0:
-				return Sound.NOTE_PIANO;
-			case 1:
-				return Sound.NOTE_BASS;
-			case 2:
-				return Sound.NOTE_BASS_DRUM;
-			case 3:
-				return Sound.NOTE_SNARE_DRUM;
-			case 4:
-				return Sound.NOTE_STICKS;
-			case 15:
-				return Sound.NOTE_PLING;
+	public void stopMusic() {
+		musicActive = false;
+		for (RadioSongPlayer rsp : playerMusicPlayers.values()) {
+			rsp.setPlaying(false);
+			rsp.destroy();
 		}
-
-		return null;
+		playerMusicPlayers.clear();
+		currentTick = 0;
 	}
 
-	public float getVolume(Player player) {
-		PixelPlayer pixelPlayer = PixelPlayer.getPixelPlayer(player);
-		if(pixelPlayer.pausedMusic) return 0;
-
-		double playerModifier = (double) pixelPlayer.volume / 50;
-		float baseVolume = (float) (2.0f * playerModifier);
-
-		return (float) (baseVolume * volumeModifier);
+	public boolean isPlaying() {
+		return musicActive && !playerMusicPlayers.isEmpty();
 	}
 
 	public void startVolumeChange(boolean decrease) {
@@ -202,15 +182,27 @@ public class MusicManager implements Listener {
 
 	public void increaseVolume(PixelPlayer player) {
 		player.volume = Math.min(100, player.volume + 5);
-
+		updatePlayerVolume(player);
 	}
 
 	public void decreaseVolume(PixelPlayer player) {
 		player.volume = Math.max(5, player.volume - 5);
+		updatePlayerVolume(player);
+	}
+
+	private void updatePlayerVolume(PixelPlayer player) {
+		RadioSongPlayer rsp = playerMusicPlayers.get(player.uuid);
+		if (rsp != null) rsp.setVolume(player.volume.byteValue());
 	}
 
 	public void toggleMute(PixelPlayer player) {
 		player.pausedMusic = !player.pausedMusic;
+
+		RadioSongPlayer rsp = playerMusicPlayers.get(player.uuid);
+		if (rsp != null) {
+			if (player.pausedMusic) rsp.setVolume((byte) 0);
+			else rsp.setVolume(player.volume.byteValue());
+		}
 	}
 
 	@EventHandler

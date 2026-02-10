@@ -1,33 +1,50 @@
 package dev.wiji.pixelparty.objects;
 
 import dev.wiji.pixelparty.PixelParty;
-import net.minecraft.server.v1_8_R3.*;
+import org.bukkit.Location;
+import org.bukkit.entity.Villager;
 import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.scheduler.BukkitTask;
 
-public class PixelVillager extends EntityVillager {
-	BukkitTask task;
+public class PixelVillager {
+	private Villager villager;
+	private BukkitTask task;
+	private final Location spawnLocation;
 
-	public PixelVillager(World world) {
-		super(world);
+	public PixelVillager(Location location) {
+		this.spawnLocation = location;
+		spawn();
+	}
 
-		getAttributeInstance(GenericAttributes.MOVEMENT_SPEED).setValue(0.15);
+	private void spawn() {
+		villager = spawnLocation.getWorld().spawn(spawnLocation, Villager.class, entity -> {
+			entity.setAI(true);
+			entity.setProfession(Villager.Profession.NITWIT);
+			entity.setAdult();
+			entity.setSilent(true);
+		});
 
+		//TODO: This pathfinding sucks
 		task = new BukkitRunnable() {
 			@Override
 			public void run() {
-				Vec3D vec3d = RandomPositionGenerator.a(PixelVillager.this, 5, 4);
-				double a = vec3d.a;
-				double b = vec3d.b;
-				double c = vec3d.c;
+				if (villager == null || !villager.isValid()) {
+					cancel();
+					return;
+				}
 
-				getNavigation().a(a, b, c, 2.0);
+				double x = villager.getLocation().getX() + (Math.random() - 0.5) * 10;
+				double y = villager.getLocation().getY();
+				double z = villager.getLocation().getZ() + (Math.random() - 0.5) * 10;
+
+				Location target = new Location(villager.getWorld(), x, y, z);
+				villager.getPathfinder().moveTo(target, 0.15);
 			}
 		}.runTaskTimer(PixelParty.INSTANCE, 0, 10);
 	}
 
 	public void remove() {
-		this.die();
-		task.cancel();
+		if (task != null) task.cancel();
+		if (villager != null) villager.remove();
 	}
 }

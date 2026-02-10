@@ -1,21 +1,21 @@
 package dev.wiji.pixelparty.controllers;
 
-import de.tr7zw.nbtapi.NBTItem;
+import com.destroystokyo.paper.event.player.PlayerAdvancementCriterionGrantEvent;
+import dev.wiji.pixelparty.util.ItemNBTUtil;
+import dev.kyriji.bigminecraftapi.enums.InstanceState;
 import dev.wiji.pixelparty.PixelParty;
+import dev.wiji.pixelparty.bmc.BMCClient;
 import dev.wiji.pixelparty.enums.*;
-import dev.wiji.pixelparty.messaging.PluginMessage;
 import dev.wiji.pixelparty.objects.PowerUp;
 import dev.wiji.pixelparty.objects.PracticeProfile;
 import dev.wiji.pixelparty.playerdata.PixelPlayer;
+import dev.wiji.pixelparty.redis.RedisStateManager;
 import dev.wiji.pixelparty.util.MetaDataUtil;
 import dev.wiji.pixelparty.util.Misc;
-import net.minecraft.server.v1_8_R3.EntityPlayer;
-import net.minecraft.server.v1_8_R3.PacketPlayOutEntityMetadata;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
-import org.bukkit.craftbukkit.v1_8_R3.entity.CraftPlayer;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
@@ -56,6 +56,8 @@ public class PlayerManager implements Listener {
 				
 				for(UUID aliveUUID : game.alivePlayers) {
 					Player alivePlayer = Bukkit.getPlayer(aliveUUID);
+					if (alivePlayer == null) continue;
+
 					if(alivePlayer.getLocation().getY() > 0) {
 						killPlayer(player, DeathCause.FALL);
 						if(game.alivePlayers.size() == 1) game.endGame();
@@ -74,17 +76,28 @@ public class PlayerManager implements Listener {
 		GameManager game = PixelParty.gameManager;
 
 		if(PixelParty.serverType == ServerType.PRACTICE) {
-			if(Bukkit.getOnlinePlayers().size() == 1) game.sendGameEnd();
-			else if(event.getPlayer() == PixelParty.owner) {
-				for(Player player : Bukkit.getOnlinePlayers()) {
-					if(player != PixelParty.owner) {
-						PixelParty.owner = player;
-						break;
-					}
-				}
+			if(Bukkit.getOnlinePlayers().size() == 1) {
+				String instanceId = PixelParty.INSTANCE.getInstanceId();
 
-				PluginMessage message = new PluginMessage().setIntendedServer("PROXY");
-				message.writeString("OWNERSHIP CHANGE").writeString(PixelParty.owner.getUniqueId().toString()).send();
+				RedisStateManager.getInstance().setPracticeOwner(instanceId, null);
+				RedisStateManager.getInstance().clearPracticeSettings(instanceId);
+
+				BMCClient.getInstance().setInstanceState(InstanceState.STOPPING);
+				Bukkit.getScheduler().runTaskLater(PixelParty.INSTANCE, Bukkit::shutdown, 20 * 5);
+				return;
+			}
+
+			if(event.getPlayer() == PixelParty.owner) {
+				for(Player player : Bukkit.getOnlinePlayers()) {
+					if (player == PixelParty.owner) continue;
+					PixelParty.owner = player;
+
+					String instanceId = PixelParty.INSTANCE.getInstanceId();
+					RedisStateManager.getInstance().setPracticeOwner(instanceId, player.getUniqueId());
+
+					player.sendMessage(Misc.color("&eYou are now the owner of this practice server!"));
+					break;
+				}
 			}
 
 			return;
@@ -94,6 +107,12 @@ public class PlayerManager implements Listener {
 
 		if(game.alivePlayers.contains(event.getPlayer().getUniqueId())) killPlayer(event.getPlayer(), DeathCause.FORFEIT);
 		if(game.alivePlayers.size() <= 1) game.endGame();
+	}
+
+
+	@EventHandler
+	public void onJoin(PlayerJoinEvent event) {
+		if (PixelParty.serverType == ServerType.PRACTICE) ArmorStandVisibilityManager.onPlayerJoin(event.getPlayer());
 	}
 
 	@EventHandler
@@ -122,7 +141,7 @@ public class PlayerManager implements Listener {
 	}
 
 	@EventHandler
-	public void onAchievement(PlayerAchievementAwardedEvent event) {
+	public void onAchievement(PlayerAdvancementCriterionGrantEvent event) {
 		event.setCancelled(true);
 	}
 
@@ -164,15 +183,11 @@ public class PlayerManager implements Listener {
 
 		if(event.getAction() != Action.RIGHT_CLICK_BLOCK) return;
 
-		NBTItem heldItem = new NBTItem(event.getPlayer().getItemInHand());
-		if(!heldItem.hasKey(NBTTag.COLOR_BLOCK.getRef())) return;
+		ItemStack held = event.getPlayer().getInventory().getItemInMainHand();
+		if(!ItemNBTUtil.hasTag(held, NBTTag.COLOR_BLOCK)) return;
 
-		ItemStack held = event.getPlayer().getItemInHand();
 		Block block = event.getClickedBlock();
-
-		if(held.getData().getData() == block.getData()) {
-			GameSound.COLOR_PLACE.play(event.getPlayer());
-		}
+		if(held.getType() == block.getType()) GameSound.COLOR_PLACE.play(event.getPlayer());
 
 		event.getPlayer().updateInventory();
 	}
@@ -217,11 +232,16 @@ public class PlayerManager implements Listener {
 	}
 
 	public static void updatePlayers() {
-		for(Player onlinePlayer : Bukkit.getOnlinePlayers()) {
-			for(Player target : Bukkit.getOnlinePlayers()) {
-				EntityPlayer nmsTarget = ((CraftPlayer) target).getHandle();
-				PacketPlayOutEntityMetadata packet = new PacketPlayOutEntityMetadata(target.getEntityId(), nmsTarget.getDataWatcher(), true);
-				((CraftPlayer) onlinePlayer).getHandle().playerConnection.sendPacket(packet);
+		for(Player player : Bukkit.getOnlinePlayers()) {
+			//TODO: This is gross
+
+			// Force a metadata update by hiding/showing the player to themselves
+			// This will trigger PacketManager's metadata interceptor
+			for(Player other : Bukkit.getOnlinePlayers()) {
+				if(player != other) {
+					other.hidePlayer(PixelParty.INSTANCE, player);
+					Bukkit.getScheduler().runTaskLater(PixelParty.INSTANCE, () -> other.showPlayer(PixelParty.INSTANCE, player), 1L);
+				}
 			}
 		}
 	}

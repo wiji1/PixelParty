@@ -1,6 +1,6 @@
 package dev.wiji.pixelparty.powerups;
 
-import de.tr7zw.nbtapi.NBTItem;
+import dev.wiji.pixelparty.util.ItemNBTUtil;
 import dev.wiji.pixelparty.PixelParty;
 import dev.wiji.pixelparty.controllers.CooldownManager;
 import dev.wiji.pixelparty.enums.CooldownType;
@@ -45,9 +45,7 @@ public class AcidRain extends PowerUp {
 
 		meta.setLore(lore);
 		acidRain.setItemMeta(meta);
-
-		NBTItem nbtItem = new NBTItem(acidRain, true);
-		nbtItem.setBoolean(NBTTag.ACID_RAIN.getRef(), true);
+		ItemNBTUtil.setBoolean(acidRain, NBTTag.ACID_RAIN, true);
 
 		player.getInventory().addItem(acidRain);
 	}
@@ -55,14 +53,12 @@ public class AcidRain extends PowerUp {
 	@EventHandler
 	public void onInteract(PlayerInteractEvent event) {
 		Player player = event.getPlayer();
-		ItemStack item = player.getInventory().getItemInHand();
+		ItemStack item = player.getInventory().getItemInMainHand();
 
 		if(event.getAction() != Action.RIGHT_CLICK_AIR && event.getAction() != Action.RIGHT_CLICK_BLOCK) return;
 		if(CooldownManager.isOnCooldown(player, CooldownType.ITEM_USE)) return;
 		if(Misc.isAirOrNull(item)) return;
-
-		NBTItem nbtItem = new NBTItem(item);
-		if(!nbtItem.hasKey(NBTTag.ACID_RAIN.getRef())) return;
+		if(!ItemNBTUtil.hasTag(item, NBTTag.ACID_RAIN)) return;
 
 		for(int i = 0; i < 200; i++) spawnSnowball();
 
@@ -82,7 +78,7 @@ public class AcidRain extends PowerUp {
 		blockLocation.setY(0);
 
 		Block changeBlock = blockLocation.getBlock();
-		if(changeBlock.getType() != Material.STAINED_CLAY) return;
+		if(!changeBlock.getType().name().endsWith("_TERRACOTTA")) return;
 		GameSound.ACID_RAIN.play(changeBlock.getLocation());
 
 		PixelParty.gameManager.floorManager.randomizeBlock(changeBlock);

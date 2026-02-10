@@ -1,11 +1,12 @@
 package dev.wiji.pixelparty.inventory;
 
-import de.tr7zw.nbtapi.NBTItem;
+import dev.wiji.pixelparty.PixelParty;
 import dev.wiji.pixelparty.enums.NBTTag;
 import dev.wiji.pixelparty.util.Misc;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
 import org.bukkit.entity.Player;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
@@ -13,6 +14,8 @@ import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.persistence.PersistentDataType;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -110,11 +113,19 @@ public abstract class InventoryPanel implements InventoryHolder {
 		return taggedItem;
 	}
 
+	private static NamespacedKey itemTagKey;
+
+	private static NamespacedKey getItemTagKey() {
+		if(itemTagKey == null) itemTagKey = new NamespacedKey(PixelParty.INSTANCE, NBTTag.ITEM_TAG.getRef());
+		return itemTagKey;
+	}
+
 	public String getTagFromItem(ItemStack itemStack) {
 		if(Misc.isAirOrNull(itemStack)) return null;
-		NBTItem nbtItem = new NBTItem(itemStack, true);
-		if(!nbtItem.hasKey(NBTTag.ITEM_TAG.getRef())) return null;
-		return nbtItem.getString(NBTTag.ITEM_TAG.getRef());
+		ItemMeta meta = itemStack.getItemMeta();
+		if(meta == null) return null;
+
+		return meta.getPersistentDataContainer().get(getItemTagKey(), PersistentDataType.STRING);
 	}
 
 	public void addBackButton(int slot) {
@@ -168,8 +179,11 @@ public abstract class InventoryPanel implements InventoryHolder {
 
 		public ItemStack getTaggedItemStack() {
 			ItemStack itemStack = getNormalItemStack();
-			NBTItem nbtItem = new NBTItem(itemStack, true);
-			nbtItem.setString(NBTTag.ITEM_TAG.getRef(), tag);
+			ItemMeta meta = itemStack.getItemMeta();
+			if(meta != null) {
+				meta.getPersistentDataContainer().set(getItemTagKey(), PersistentDataType.STRING, tag);
+				itemStack.setItemMeta(meta);
+			}
 			return itemStack;
 		}
 

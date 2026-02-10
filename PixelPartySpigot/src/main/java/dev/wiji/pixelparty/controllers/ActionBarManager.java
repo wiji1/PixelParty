@@ -2,10 +2,8 @@ package dev.wiji.pixelparty.controllers;
 
 import dev.wiji.pixelparty.PixelParty;
 import dev.wiji.pixelparty.util.Misc;
-import net.minecraft.server.v1_8_R3.IChatBaseComponent;
-import net.minecraft.server.v1_8_R3.PacketPlayOutChat;
-import org.bukkit.ChatColor;
-import org.bukkit.craftbukkit.v1_8_R3.entity.CraftPlayer;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import org.bukkit.entity.Player;
 import org.bukkit.scheduler.BukkitRunnable;
 
@@ -15,10 +13,13 @@ import java.util.UUID;
 
 public class ActionBarManager {
 	public static List<ActionBar> actionBars = new ArrayList<>();
+	private static final LegacyComponentSerializer LEGACY_SERIALIZER = LegacyComponentSerializer.legacyAmpersand();
+
 
 	public static void sendActionBarMessage(Player player, String message) {
 		sendActionBarMessage(player, message, 0);
 	}
+
 	public static void sendActionBarMessage(Player player, String message, int priority) {
 		if(hasHigherPriority(player, priority)) return;
 
@@ -27,18 +28,15 @@ public class ActionBarManager {
 
 	public static boolean hasHigherPriority(Player player, int priority) {
 		for(ActionBar actionBar : actionBars) {
-			if(actionBar.getOwner().equals(player.getUniqueId()) && actionBar.getPriority() > priority) {
-				return true;
-			}
+			if(actionBar.getOwner().equals(player.getUniqueId()) && actionBar.getPriority() > priority) return true;
 		}
 
 		return false;
 	}
 
 	public static void sendActionBarMessageRaw(Player player, String message) {
-		PacketPlayOutChat packet = new PacketPlayOutChat(IChatBaseComponent.ChatSerializer.a("{\"text\":\"" +
-				ChatColor.translateAlternateColorCodes('&', message) + "\"}"), (byte) 2);
-		((CraftPlayer) player).getHandle().playerConnection.sendPacket(packet);
+		Component component = LEGACY_SERIALIZER.deserialize(message);
+		player.sendActionBar(component);
 	}
 
 	public static class ActionBar {
@@ -54,6 +52,7 @@ public class ActionBarManager {
 
 			send();
 
+			//TODO: Not sure if this is needed
 			new BukkitRunnable() {
 				@Override
 				public void run() {
@@ -75,7 +74,8 @@ public class ActionBarManager {
 		}
 
 		public void send() {
-			sendActionBarMessageRaw(Misc.getPlayer(owner), getMessage());
+			Player player = Misc.getPlayer(owner);
+			if (player != null && player.isOnline()) sendActionBarMessageRaw(player, getMessage());
 		}
 	}
 }

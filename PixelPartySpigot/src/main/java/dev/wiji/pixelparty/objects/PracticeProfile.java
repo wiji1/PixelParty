@@ -1,14 +1,21 @@
 package dev.wiji.pixelparty.objects;
 
+import com.google.gson.Gson;
+import com.google.gson.reflect.TypeToken;
 import dev.wiji.pixelparty.PixelParty;
 import dev.wiji.pixelparty.controllers.PracticeManager;
 import dev.wiji.pixelparty.enums.ServerType;
+import dev.wiji.pixelparty.redis.RedisStateManager;
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
 
+import java.lang.reflect.Type;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 import static dev.wiji.pixelparty.controllers.AmbienceManager.CENTER;
 
@@ -21,10 +28,6 @@ public class PracticeProfile {
 	private boolean paused = false;
 	private final List<UUID> managerList = new ArrayList<>();
 
-	public PracticeProfile() {
-		if(PixelParty.serverType != ServerType.PRACTICE) return;
-	}
-
 	public int getRound() {
 		return round;
 	}
@@ -32,7 +35,7 @@ public class PracticeProfile {
 	public Location getSpawnLocation(Player player) {
 
 		if(PracticeManager.spawnMap.containsKey(player.getUniqueId())) {
-			Location location = PracticeManager.spawnMap.get(player.getUniqueId()).getBukkitEntity().getLocation().clone();
+			Location location = PracticeManager.spawnMap.get(player.getUniqueId()).getLocation().clone();
 			location.setY(1);
 			return location;
 		}
@@ -58,33 +61,71 @@ public class PracticeProfile {
 
 	public void setRound(int round) {
 		this.round = round;
+		saveToRedis();
 	}
 
 	public void setPrivate(boolean isPrivate) {
 		this.isPrivate = isPrivate;
-	}
-
-	public void setSelectedFloors(List<String> selectedFloors) {
-		this.selectedFloors = selectedFloors;
+		saveToRedis();
 	}
 
 	public void setPowerupsEnabled(boolean powerups) {
 		this.powerups = powerups;
+		saveToRedis();
 	}
 
 	public void setPaused(boolean paused) {
 		this.paused = paused;
+		saveToRedis();
 	}
 
 	public List<UUID> getManagerList() {
 		return managerList;
 	}
 
-	public void addManager(UUID uuid) {
-		managerList.add(uuid);
+	private static final Gson gson = new Gson();
+
+	//TODO: This data needs to be stored by player UUID to playerData. For Redis,
+	// it is only currently used for privacy checks when queuing.
+	public void loadFromRedis(String instanceId) {
+		String json = RedisStateManager.getInstance().getPracticeSettings(instanceId);
+		if (json == null || json.isEmpty()) return;
+
+		Type mapType = new TypeToken<Map<String, Object>>(){}.getType();
+		Map<String, Object> data = gson.fromJson(json, mapType);
+
+		if (data.containsKey("round")) this.round = ((Number) data.get("round")).intValue();
+		if (data.containsKey("isPrivate")) this.isPrivate = (Boolean) data.get("isPrivate");
+		if (data.containsKey("powerups")) this.powerups = (Boolean) data.get("powerups");
+		if (data.containsKey("paused")) this.paused = (Boolean) data.get("paused");
+		if (data.containsKey("selectedFloors")) {
+			@SuppressWarnings("unchecked")
+			List<String> floors = (List<String>) data.get("selectedFloors");
+			this.selectedFloors = new ArrayList<>(floors);
+		}
+		if (data.containsKey("managers")) {
+			@SuppressWarnings("unchecked")
+			List<String> managerStrings = (List<String>) data.get("managers");
+			this.managerList.clear();
+			for (String uuidStr : managerStrings) this.managerList.add(UUID.fromString(uuidStr));
+		}
+
 	}
 
-	public void removeManager(UUID uuid) {
-		managerList.remove(uuid);
+	public void saveToRedis() {
+		if (PixelParty.serverType != ServerType.PRACTICE) return;
+
+		String instanceId = PixelParty.INSTANCE.getInstanceId();
+
+		Map<String, Object> data = new HashMap<>();
+		data.put("round", round);
+		data.put("isPrivate", isPrivate);
+		data.put("powerups", powerups);
+		data.put("paused", paused);
+		data.put("selectedFloors", selectedFloors);
+		data.put("managers", managerList.stream().map(UUID::toString).collect(Collectors.toList()));
+
+		String json = gson.toJson(data);
+		RedisStateManager.getInstance().setPracticeSettings(instanceId, json);
 	}
 }

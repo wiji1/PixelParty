@@ -2,6 +2,7 @@ package dev.wiji.pixelparty.enums;
 
 import dev.wiji.pixelparty.sql.Constraint;
 import dev.wiji.pixelparty.sql.Field;
+import dev.wiji.pixelparty.sql.SQLResult;
 import dev.wiji.pixelparty.sql.SQLTable;
 import dev.wiji.pixelparty.sql.TableManager;
 import net.md_5.bungee.api.ChatColor;
@@ -50,13 +51,11 @@ public enum Group {
 		SQLTable table = TableManager.getTable("PlayerData");
 		if(table == null) throw new RuntimeException("PlayerData table failed to register!");
 
-		ResultSet rs = table.selectRow(new Constraint("uuid", uuid.toString()), new Field("userGroup"));
-
 		Group group = DEFAULT;
 
-		try {
+		try (SQLResult result = table.selectRow(new Constraint("uuid", uuid.toString()), new Field("userGroup"))) {
+			ResultSet rs = result.getResultSet();
 			if(rs.next()) group = Group.valueOf(rs.getString("userGroup"));
-			rs.close();
 		} catch(Exception e) { throw new RuntimeException(e); }
 
 		return group;

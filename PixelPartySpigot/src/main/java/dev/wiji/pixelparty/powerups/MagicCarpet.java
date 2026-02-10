@@ -3,10 +3,12 @@ package dev.wiji.pixelparty.powerups;
 import dev.wiji.pixelparty.PixelParty;
 import dev.wiji.pixelparty.controllers.FloorManager;
 import dev.wiji.pixelparty.objects.PowerUp;
+import dev.wiji.pixelparty.util.BlockDataUtil;
 import dev.wiji.pixelparty.util.Misc;
-import org.bukkit.Effect;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.Particle;
+import org.bukkit.block.data.BlockData;
 import org.bukkit.entity.Player;
 import org.bukkit.scheduler.BukkitRunnable;
 
@@ -45,7 +47,8 @@ public class MagicCarpet extends PowerUp {
 
 				for(Location carpetBlock : carpetBlocks) {
 					byte color = manager.getBlockColor(carpetBlock.getBlock());
-					carpetBlock.getBlock().setTypeIdAndData(159, color, true);
+					BlockData blockData = BlockDataUtil.createFloorBlockData(color, false);
+					carpetBlock.getBlock().setBlockData(blockData, true);
 				}
 			}
 		}.runTaskTimer(PixelParty.INSTANCE, 0, 2);
@@ -77,7 +80,7 @@ public class MagicCarpet extends PowerUp {
 				Location current = backLeft.clone().add(i, 0, j);
 
 				double rand = Math.random();
-				player.getWorld().playEffect(current.clone().add(0, rand > 0.5 ? 1 : 2, 0), Effect.WITCH_MAGIC, 1);
+				player.getWorld().spawnParticle(Particle.WITCH, current.clone().add(0, rand > 0.5 ? 1 : 2, 0), 1);
 
 				if(!manager.isOnFloor(current)) continue;
 				if(!manager.shouldBeAir(current.getBlock())) continue;

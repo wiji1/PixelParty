@@ -1,6 +1,6 @@
 package dev.wiji.pixelparty.powerups;
 
-import de.tr7zw.nbtapi.NBTItem;
+import dev.wiji.pixelparty.util.ItemNBTUtil;
 import dev.wiji.pixelparty.enums.NBTTag;
 import dev.wiji.pixelparty.objects.PowerUp;
 import dev.wiji.pixelparty.util.Misc;
@@ -38,11 +38,9 @@ public class EnderPearl extends PowerUp {
 
 		meta.setLore(lore);
 		pearl.setItemMeta(meta);
+		ItemNBTUtil.setBoolean(pearl, NBTTag.ENDER_PEARL, true);
 
-		NBTItem nbtItem = new NBTItem(pearl, true);
-		nbtItem.setBoolean(NBTTag.ENDER_PEARL.getRef(), true);
-
-		player.getInventory().addItem(nbtItem.getItem());
+		player.getInventory().addItem(pearl);
 	}
 
 	@EventHandler

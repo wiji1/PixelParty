@@ -63,8 +63,8 @@ public class LeaderboardData {
 		int[] statistics = new int[LeaderboardStatistic.values().length];
 		int[] positions = new int[LeaderboardStatistic.values().length];
 
-		try {
-			ResultSet rs = table.selectRow(new Constraint("uuid", pixelPlayer.uuid.toString()));
+		try (SQLResult result = table.selectRow(new Constraint("uuid", pixelPlayer.uuid.toString()))) {
+			ResultSet rs = result.getResultSet();
 			boolean exists = rs.next();
 
 			for(int i = 0; i < LeaderboardStatistic.values().length; i++) {
@@ -76,8 +76,6 @@ public class LeaderboardData {
 				positions[i] = exists ? table.getPosition(new Field(name), new Constraint("uuid",
 						pixelPlayer.uuid.toString())) : -1;
 			}
-
-			rs.close();
 		} catch(SQLException e) { throw new RuntimeException(e); }
 
 		for(LeaderboardStatistic stat : LeaderboardStatistic.values()) {

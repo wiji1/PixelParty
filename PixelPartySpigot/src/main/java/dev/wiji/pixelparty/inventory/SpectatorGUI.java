@@ -54,7 +54,7 @@ public class SpectatorGUI extends GUI {
 		}
 
 		public void addItems() {
-			Material[] boots = {Material.LEATHER_BOOTS, Material.CHAINMAIL_BOOTS, Material.IRON_BOOTS, Material.GOLD_BOOTS, Material.DIAMOND_BOOTS};
+			Material[] boots = {Material.LEATHER_BOOTS, Material.CHAINMAIL_BOOTS, Material.IRON_BOOTS, Material.GOLDEN_BOOTS, Material.DIAMOND_BOOTS};
 
 			for(int i = 0; i < boots.length; i++) {
 

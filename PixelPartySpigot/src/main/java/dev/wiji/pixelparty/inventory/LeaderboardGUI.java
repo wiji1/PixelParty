@@ -130,7 +130,7 @@ public class LeaderboardGUI extends GUI {
 
 			getInventory().setItem(11, statisticItem);
 
-			ItemStack typeItem = new ItemStack(Material.WATCH);
+			ItemStack typeItem = new ItemStack(Material.CLOCK);
 			ItemMeta typeMeta = typeItem.getItemMeta();
 			typeMeta.setDisplayName(Misc.color("&aSelect Time!"));
 			List<String> typeLore = new ArrayList<>();
@@ -149,8 +149,7 @@ public class LeaderboardGUI extends GUI {
 
 			getInventory().setItem(15, typeItem);
 
-
-			ItemStack confirmItem = new ItemStack(Material.STAINED_CLAY, 1, (byte) 13);
+			ItemStack confirmItem = new ItemStack(Material.GREEN_TERRACOTTA, 1);
 			ItemMeta confirmMeta = confirmItem.getItemMeta();
 			confirmMeta.setDisplayName(Misc.color("&aApply changes"));
 			confirmItem.setItemMeta(confirmMeta);
@@ -167,7 +166,7 @@ public class LeaderboardGUI extends GUI {
 				player.closeInventory();
 			}).setItem();
 
-			ItemStack cancelItem = new ItemStack(Material.STAINED_CLAY, 1, (byte) 14);
+			ItemStack cancelItem = new ItemStack(Material.RED_TERRACOTTA, 1);
 			ItemMeta cancelMeta = cancelItem.getItemMeta();
 			cancelMeta.setDisplayName(Misc.color("&cDiscard changes"));
 			cancelItem.setItemMeta(cancelMeta);

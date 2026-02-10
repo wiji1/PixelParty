@@ -5,10 +5,8 @@ import dev.wiji.pixelparty.controllers.FloorManager;
 import dev.wiji.pixelparty.objects.PixelVillager;
 import dev.wiji.pixelparty.objects.PowerUp;
 import dev.wiji.pixelparty.util.Misc;
-import net.minecraft.server.v1_8_R3.World;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
-import org.bukkit.craftbukkit.v1_8_R3.CraftWorld;
 import org.bukkit.entity.Player;
 
 import java.util.ArrayList;
@@ -20,20 +18,14 @@ public class Villagers extends PowerUp {
 
 	public Villagers() {
 		super("Villagers");
-
-		Misc.registerEntity("PixelVillager", 120, PixelVillager.class);
 	}
 
 	@Override
 	public void onActivate(Player player, Location location) {
 		for(int i = 0; i < 50; i++) {
 			Location spawnLoc = getRandomLocation(player.getLocation());
-			World nmsWorld = ((CraftWorld) player.getWorld()).getHandle();
-			PixelVillager villager = new PixelVillager(nmsWorld);
 
-			villager.setLocation(spawnLoc.getX(), spawnLoc.getY(), spawnLoc.getZ(), spawnLoc.getYaw(), spawnLoc.getPitch());
-			nmsWorld.addEntity(villager);
-
+			PixelVillager villager = new PixelVillager(spawnLoc);
 			villagers.add(villager);
 		}
 

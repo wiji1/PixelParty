@@ -4,8 +4,15 @@ plugins {
 
 repositories {
     mavenCentral()
+    mavenLocal()
 }
 
 dependencies {
     compileOnly files('../libs/spigot-1.8.8.jar')
+    compileOnly 'mysql:mysql-connector-java:8.0.33'
+
+    implementation 'dev.kyriji:bmc-api:0.0.0'
+    implementation 'redis.clients:jedis:5.1.0'
+    implementation 'com.google.code.gson:gson:2.10.1'
+    implementation 'com.zaxxer:HikariCP:5.0.1'
 }

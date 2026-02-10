@@ -1,13 +1,9 @@
 package dev.wiji.pixelparty.inventory;
 
-import com.mojang.authlib.GameProfile;
 import dev.wiji.pixelparty.PixelParty;
 import dev.wiji.pixelparty.util.MetaDataUtil;
 import dev.wiji.pixelparty.util.Misc;
-import net.minecraft.server.v1_8_R3.EntityPlayer;
-import org.bukkit.Bukkit;
 import org.bukkit.Material;
-import org.bukkit.craftbukkit.v1_8_R3.entity.CraftPlayer;
 import org.bukkit.entity.Player;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
@@ -18,7 +14,6 @@ import org.bukkit.inventory.meta.SkullMeta;
 import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.scheduler.BukkitTask;
 
-import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -92,33 +87,20 @@ public class TeleporterGUI extends GUI {
 				if(alivePlayer == player) continue;
 				assert alivePlayer != null;
 
-				EntityPlayer nmsPlayer = ((CraftPlayer) alivePlayer).getHandle();
-				GameProfile gameProfile = nmsPlayer.getProfile();
-
-				ItemStack head = new ItemStack(Material.SKULL_ITEM, 1, (byte) 3);
+				ItemStack head = new ItemStack(Material.PLAYER_HEAD, 1);
 				SkullMeta headMeta = (SkullMeta) head.getItemMeta();
 				headMeta.setDisplayName(MetaDataUtil.getNameAndRank(alivePlayer));
 
 				List<String> lore = new ArrayList<>(Collections.singletonList(Misc.color("&7Left-click to spectate!")));
 				headMeta.setLore(lore);
 
-				try {
-					Field profileField = headMeta.getClass().getDeclaredField("profile");
-					profileField.setAccessible(true);
-					profileField.set(headMeta, gameProfile);
-
-				} catch (IllegalArgumentException | NoSuchFieldException | SecurityException | IllegalAccessException error) {
-					error.printStackTrace();
-				}
-
+				headMeta.setOwningPlayer(alivePlayer);
 				head.setItemMeta(headMeta);
 
 				addTaggedItem(currentSlot, () -> head, (clickEvent) -> {
-					SkullMeta skullMeta = (SkullMeta) head.getItemMeta();
-					Player teleportTo = Bukkit.getPlayer(skullMeta.getOwner());
-					if(teleportTo == null || teleportTo.isOnline()) return;
+					if(!alivePlayer.isOnline()) return;
 
-					player.teleport(teleportTo);
+					player.teleport(alivePlayer);
 				}).setItem();
 
 				currentSlot++;

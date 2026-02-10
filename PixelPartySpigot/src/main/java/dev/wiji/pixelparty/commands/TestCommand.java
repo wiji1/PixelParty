@@ -1,15 +1,14 @@
 package dev.wiji.pixelparty.commands;
 
+import dev.kyriji.bigminecraftapi.enums.InstanceState;
 import dev.wiji.pixelparty.PixelParty;
-import net.raphimc.noteblocklib.player.SongPlayer;
+import dev.wiji.pixelparty.bmc.BMCClient;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 
 public class TestCommand implements CommandExecutor {
-
-	SongPlayer player;
 
 	@Override
 	public boolean onCommand(CommandSender commandSender, Command command, String s, String[] args) {
@@ -24,7 +23,7 @@ public class TestCommand implements CommandExecutor {
 
 
 		if(args.length == 2) {
-			player.stop();
+			BMCClient.getInstance().setInstanceState(InstanceState.STOPPING);
 		}
 
 		if(args.length == 3) {

@@ -1,14 +1,12 @@
 package dev.wiji.pixelparty.controllers;
 
-import com.mojang.authlib.GameProfile;
-import com.mojang.authlib.properties.Property;
+import com.destroystokyo.paper.profile.PlayerProfile;
+import com.destroystokyo.paper.profile.ProfileProperty;
 import dev.wiji.pixelparty.playerdata.PixelPlayer;
 import dev.wiji.pixelparty.sql.Constraint;
 import dev.wiji.pixelparty.sql.SQLTable;
 import dev.wiji.pixelparty.sql.TableManager;
 import dev.wiji.pixelparty.sql.Value;
-import net.minecraft.server.v1_8_R3.EntityPlayer;
-import org.bukkit.craftbukkit.v1_8_R3.entity.CraftPlayer;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -16,7 +14,7 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 
-import java.util.Collection;
+import java.util.Set;
 
 public class PlayerDataManager implements Listener {
 
@@ -30,7 +28,8 @@ public class PlayerDataManager implements Listener {
 	@EventHandler(priority = EventPriority.HIGHEST)
 	public void onLeave(PlayerQuitEvent event) {
 		PixelPlayer pixelPlayer = PixelPlayer.getPixelPlayer(event.getPlayer());
-		//Doesn't update fast enough when switching servers
+
+		//TODO: Look into why this is commented
 //		pixelPlayer.save();
 		PixelPlayer.pixelPlayers.remove(pixelPlayer);
 	}
@@ -39,18 +38,20 @@ public class PlayerDataManager implements Listener {
 		SQLTable table = TableManager.getTable("PlayerCache");
 		if(table == null) throw new RuntimeException("SQL Table failed to register!");
 
-		EntityPlayer nmsPlayer = ((CraftPlayer) player).getHandle();
-		GameProfile profile = nmsPlayer.getProfile();
-		Collection<Property> textures = profile.getProperties().get("textures");
 		PixelPlayer pixelPlayer = PixelPlayer.getPixelPlayer(player);
 
-		String texture = null;
-		String signature = null;
+		String texture = "";
+		String signature = "";
 
-		for(Property property : textures) {
-			if(!property.getName().equals("textures")) continue;
-			texture = property.getValue();
-			signature = property.getSignature();
+		PlayerProfile profile = player.getPlayerProfile();
+		Set<ProfileProperty> properties = profile.getProperties();
+
+		for (ProfileProperty property : properties) {
+			if (property.getName().equals("textures")) {
+				texture = property.getValue();
+				signature = property.getSignature() != null ? property.getSignature() : "";
+				break;
+			}
 		}
 
 		table.updateRow(new Constraint("uuid", player.getUniqueId().toString()),

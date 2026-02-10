@@ -1,11 +1,11 @@
 package dev.wiji.pixelparty.inventory;
 
-import dev.wiji.pixelparty.controllers.LobbyManager;
+import dev.wiji.pixelparty.bmc.BMCClient;
 import dev.wiji.pixelparty.enums.LeaderboardStatistic;
 import dev.wiji.pixelparty.enums.LeaderboardType;
 import dev.wiji.pixelparty.enums.ServerType;
-import dev.wiji.pixelparty.messaging.PluginMessage;
 import dev.wiji.pixelparty.playerdata.PixelPlayer;
+import dev.wiji.pixelparty.redis.RedisStateManager;
 import dev.wiji.pixelparty.util.Misc;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
@@ -18,6 +18,7 @@ import org.bukkit.inventory.meta.ItemMeta;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 public class RankedGUI extends GUI {
 
@@ -37,7 +38,7 @@ public class RankedGUI extends GUI {
 
 			PixelPlayer pixelPlayer = PixelPlayer.getPixelPlayer(player);
 
-			ItemStack normal = new ItemStack(Material.GOLD_RECORD);
+			ItemStack normal = new ItemStack(Material.MUSIC_DISC_13);
 			ItemMeta normalMeta = normal.getItemMeta();
 			normalMeta.addItemFlags(ItemFlag.values());
 			normalMeta.setDisplayName(Misc.color("&eNormal Queue"));
@@ -55,7 +56,7 @@ public class RankedGUI extends GUI {
 				sendQueueMessage((Player) event.getWhoClicked(), ServerType.NORMAL);
 			}).setItem();
 
-			ItemStack hyper = new ItemStack(Material.RECORD_3);
+			ItemStack hyper = new ItemStack(Material.MUSIC_DISC_BLOCKS);
 			ItemMeta hyperMeta = hyper.getItemMeta();
 			hyperMeta.addItemFlags(ItemFlag.values());
 			hyperMeta.setDisplayName(Misc.color("&dHyper Queue"));
@@ -68,7 +69,6 @@ public class RankedGUI extends GUI {
 
 			hyperMeta.setLore(hyperLore);
 			hyper.setItemMeta(hyperMeta);
-			
 
 			addTaggedItem(15, () -> hyper, event -> {
 				sendQueueMessage((Player) event.getWhoClicked(), ServerType.HYPER);
@@ -76,11 +76,27 @@ public class RankedGUI extends GUI {
 		}
 
 		public void sendQueueMessage(Player player, ServerType serverType) {
-			PluginMessage message = new PluginMessage();
-			message.writeString("RANKED PREFERENCE").writeString(player.getUniqueId().toString());
-			message.writeString(serverType.name()).send();
+			UUID uuid = player.getUniqueId();
 
-			LobbyManager.queuePlayer(player, ServerType.RANKED);
+			if (RedisStateManager.getInstance().isPlayerLocked(uuid)) {
+				player.sendMessage(Misc.color("&cYou must wait for your ranked game to end before re-queuing!"));
+				player.closeInventory();
+				return;
+			}
+
+			if (RedisStateManager.getInstance().isOnQueueCooldown(uuid)) {
+				player.sendMessage(Misc.color("&cPlease wait before queuing again!"));
+				player.closeInventory();
+				return;
+			}
+
+			RedisStateManager.getInstance().setQueueCooldown(uuid);
+
+			String deployment = serverType == ServerType.NORMAL ? "ranked-normal" : "ranked-hyper";
+			BMCClient.getInstance().queuePlayer(uuid, deployment);
+
+			player.sendMessage(Misc.color("&aQueuing for Ranked " + serverType.name() + "..."));
+			player.closeInventory();
 		}
 
 		@Override

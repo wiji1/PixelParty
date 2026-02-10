@@ -9,7 +9,25 @@ public class SQLTable {
 	public TableStructure structure;
 	public ConnectionInfo connectionInfo;
 	public String tableName;
-	public Connection connection;
+
+	private static class InternalResult implements AutoCloseable {
+		private final PreparedStatement statement;
+		private final ResultSet resultSet;
+
+		public InternalResult(PreparedStatement statement, ResultSet resultSet) {
+			this.statement = statement;
+			this.resultSet = resultSet;
+		}
+
+		public boolean next() throws SQLException {
+			return resultSet.next();
+		}
+
+		@Override
+		public void close() {
+			handleSqlClose(resultSet, statement);
+		}
+	}
 
 	public SQLTable(ConnectionInfo connectionInfo, String tableName, TableStructure structure) {
 		if(TableManager.getTable(tableName) != null) throw new RuntimeException("Table already exists");
@@ -18,16 +36,15 @@ public class SQLTable {
 		this.connectionInfo = connectionInfo;
 		this.tableName = tableName;
 
-		this.connection = connectionInfo.getConnection();
 		structure.build(this);
 
 		TableManager.registerTable(this);
 	}
 
 	public void executeUpdate(String query) {
-		try {
-			PreparedStatement stmt = connection.prepareStatement(query);
-			executeUpdate(stmt);
+		try (Connection conn = connectionInfo.getConnection();
+		     PreparedStatement stmt = conn.prepareStatement(query)) {
+			stmt.executeUpdate();
 		} catch(Exception e) {
 			throw new RuntimeException(e);
 		}
@@ -44,7 +61,9 @@ public class SQLTable {
 
 	public ResultSet executeQuery(String query) {
 		try {
-			return executeQuery(connection.prepareStatement(query));
+			Connection conn = connectionInfo.getConnection();
+			PreparedStatement stmt = conn.prepareStatement(query);
+			return stmt.executeQuery();
 		} catch(Exception e) {
 			throw new RuntimeException(e);
 		}
@@ -68,12 +87,6 @@ public class SQLTable {
 
 		StringBuilder query = new StringBuilder("INSERT INTO " + tableName + " VALUES (");
 
-//		System.out.println("------------------------");
-//		for(int i = 0; i < values.length; i++) {
-//			System.out.println(values[i].fieldName + " " + values[i].value.getClass() + " " + structure.columns.get(i).type);
-//		}
-//		System.out.println("------------------------");
-
 		for(int i = 0; i < values.length; i++) {
 
 			if(values[i].value.getClass() != structure.columns.get(i).type)
@@ -84,12 +97,12 @@ public class SQLTable {
 		}
 		query.append(")");
 
-		try {
-			PreparedStatement stmt = connection.prepareStatement(query.toString());
+		try (Connection conn = connectionInfo.getConnection();
+		     PreparedStatement stmt = conn.prepareStatement(query.toString())) {
 			for(int i = 0; i < values.length; i++) {
 				stmt.setObject(i + 1, values[i].value);
 			}
-			executeUpdate(stmt);
+			stmt.executeUpdate();
 		} catch(Exception e) {
 			throw new RuntimeException(e + "\nCorrect values: " + String.join(", ", columnStrings));
 		}
@@ -100,56 +113,42 @@ public class SQLTable {
 		List<Constraint> constraints = new ArrayList<>();
 		List<Value> values = new ArrayList<>();
 		for(QueryStorage queryStorage : storage) {
-			if(queryStorage instanceof Constraint) {
-				constraints.add((Constraint) queryStorage);
-			} else if(queryStorage instanceof Value) {
-				values.add((Value) queryStorage);
-			} else {
-				throw new RuntimeException("Invalid QueryStorage type. Must be Constraint or Value");
-			}
+			if(queryStorage instanceof Constraint) constraints.add((Constraint) queryStorage);
+			else if(queryStorage instanceof Value) values.add((Value) queryStorage);
+			else throw new RuntimeException("Invalid QueryStorage type. Must be Constraint or Value");
 		}
 
+		try (Connection conn = connectionInfo.getConnection()) {
+			try (InternalResult result = selectRowInternalNoClose(conn, constraints.toArray(new Constraint[0]))) {
+				if(!result.next()) {
+					List<QueryStorage> insertStorage = new ArrayList<>();
 
-		try {
-			ResultSet rs = selectRow(constraints.toArray(new Constraint[0]));
-			if(!rs.next()) {
-				List<QueryStorage> insertStorage = new ArrayList<>();
+					for(Constraint constraint : constraints) {
+						insertStorage.add(new Value(constraint.fieldName, constraint.value));
+					}
 
-				for(Constraint constraint : constraints) {
-					insertStorage.add(new Value(constraint.fieldName, constraint.value));
+					insertStorage.addAll(values);
+
+					insertRow(insertStorage.toArray(new Value[0]));
+					return;
 				}
-
-				insertStorage.addAll(values);
-
-				insertRow(insertStorage.toArray(new Value[0]));
-				rs.close();
-				return;
 			}
 
-			rs.close();
-		} catch(SQLException e) {
-			throw new RuntimeException(e);
-		}
-
-		StringBuilder query = new StringBuilder("UPDATE " + tableName + " SET ");
-		for(Value value : values) {
-			query.append(value.fieldName).append(" = ?");
-			if(values.indexOf(value) != values.size() - 1) query.append(", ");
-		}
-
-		if(constraints.size() > 0) query.append(" WHERE ");
-		constraint(constraints, query);
-
-		try {
-			PreparedStatement stmt = connection.prepareStatement(query.toString());
-			for(int i = 0; i < values.size(); i++) {
-				stmt.setObject(i + 1, values.get(i).value);
-			}
-			for(int i = 0; i < constraints.size(); i++) {
-				stmt.setObject(i + 1 + values.size(), constraints.get(i).value);
+			StringBuilder query = new StringBuilder("UPDATE " + tableName + " SET ");
+			for(Value value : values) {
+				query.append(value.fieldName).append(" = ?");
+				if(values.indexOf(value) != values.size() - 1) query.append(", ");
 			}
 
-			executeUpdate(stmt);
+			if(!constraints.isEmpty()) query.append(" WHERE ");
+			constraint(constraints, query);
+
+			try (PreparedStatement stmt = conn.prepareStatement(query.toString())) {
+				for(int i = 0; i < values.size(); i++) stmt.setObject(i + 1, values.get(i).value);
+				for(int i = 0; i < constraints.size(); i++) stmt.setObject(i + 1 + values.size(), constraints.get(i).value);
+
+				stmt.executeUpdate();
+			}
 		} catch(SQLException e) {
 			throw new RuntimeException(e);
 		}
@@ -159,37 +158,42 @@ public class SQLTable {
 		List<Constraint> constraints = Arrays.asList(storage);
 
 		StringBuilder query = new StringBuilder("DELETE FROM " + tableName);
-		if(constraints.size() > 0) query.append(" WHERE ");
+		if(!constraints.isEmpty()) query.append(" WHERE ");
 		constraint(constraints, query);
 
-		try {
-			PreparedStatement stmt = connection.prepareStatement(query.toString());
+		try (Connection conn = connectionInfo.getConnection();
+		     PreparedStatement stmt = conn.prepareStatement(query.toString())) {
 			for(int i = 0; i < constraints.size(); i++) {
 				stmt.setObject(i + 1, constraints.get(i).value);
 			}
 
-			executeUpdate(stmt);
+			stmt.executeUpdate();
 		} catch(SQLException e) {
 			throw new RuntimeException(e);
 		}
 	}
 
-	public ResultSet selectRow(QueryStorage... storage) {
+	public SQLResult selectRow(QueryStorage... storage) {
+		try {
+			Connection conn = connectionInfo.getConnection();
+			return selectRowInternal(conn, storage);
+		} catch(SQLException e) {
+			throw new RuntimeException(e);
+		}
+	}
+
+	private SQLResult selectRowInternal(Connection conn, QueryStorage... storage) throws SQLException {
 		List<Constraint> constraints = new ArrayList<>();
 		List<Field> fields = new ArrayList<>();
 		for(QueryStorage queryStorage : storage) {
-			if(queryStorage instanceof Constraint) {
-				constraints.add((Constraint) queryStorage);
-			} else if(queryStorage instanceof Field) {
-				fields.add((Field) queryStorage);
-			} else {
-				throw new RuntimeException("Invalid QueryStorage type. Must be Constraint or Field");
-			}
+			if(queryStorage instanceof Constraint) constraints.add((Constraint) queryStorage);
+			else if(queryStorage instanceof Field) fields.add((Field) queryStorage);
+			else throw new RuntimeException("Invalid QueryStorage type. Must be Constraint or Field");
 		}
 
 
 		StringBuilder query = new StringBuilder("SELECT ");
-		if(fields.size() == 0) query.append("*");
+		if(fields.isEmpty()) query.append("*");
 		else {
 			for(Field field : fields) {
 				query.append(field.fieldName);
@@ -198,27 +202,54 @@ public class SQLTable {
 		}
 		query.append(" FROM ").append(tableName);
 
-		if(constraints.size() > 0) query.append(" WHERE ");
+		if(!constraints.isEmpty()) query.append(" WHERE ");
 		constraint(constraints, query);
 
-		try {
-			PreparedStatement stmt = connection.prepareStatement(query.toString());
-			for(int i = 0; i < constraints.size(); i++) {
-				stmt.setObject(i + 1, constraints.get(i).value);
-			}
-
-			return executeQuery(stmt);
-		} catch(SQLException e) {
-			throw new RuntimeException(e);
+		PreparedStatement stmt = conn.prepareStatement(query.toString());
+		for(int i = 0; i < constraints.size(); i++) {
+			stmt.setObject(i + 1, constraints.get(i).value);
 		}
+
+		ResultSet rs = stmt.executeQuery();
+		return new SQLResult(conn, stmt, rs);
+	}
+
+	private InternalResult selectRowInternalNoClose(Connection conn, QueryStorage... storage) throws SQLException {
+		List<Constraint> constraints = new ArrayList<>();
+		List<Field> fields = new ArrayList<>();
+		for(QueryStorage queryStorage : storage) {
+			if(queryStorage instanceof Constraint) constraints.add((Constraint) queryStorage);
+			else if(queryStorage instanceof Field) fields.add((Field) queryStorage);
+			else throw new RuntimeException("Invalid QueryStorage type. Must be Constraint or Field");
+		}
+
+
+		StringBuilder query = new StringBuilder("SELECT ");
+		if(fields.isEmpty()) query.append("*");
+		else {
+			for(Field field : fields) {
+				query.append(field.fieldName);
+				if(fields.indexOf(field) != fields.size() - 1) query.append(", ");
+			}
+		}
+		query.append(" FROM ").append(tableName);
+
+		if(!constraints.isEmpty()) query.append(" WHERE ");
+		constraint(constraints, query);
+
+		PreparedStatement stmt = conn.prepareStatement(query.toString());
+		for(int i = 0; i < constraints.size(); i++) {
+			stmt.setObject(i + 1, constraints.get(i).value);
+		}
+
+		ResultSet rs = stmt.executeQuery();
+		return new InternalResult(stmt, rs);
 	}
 
 	public boolean rowExists(QueryStorage... storage) {
-		ResultSet rs = selectRow(storage);
-
-		try {
-			rs.close();
-			return rs.next();
+		try (Connection conn = connectionInfo.getConnection();
+			InternalResult result = selectRowInternalNoClose(conn, storage)) {
+			return result.next();
 		} catch(SQLException e) {
 			throw new RuntimeException(e);
 		}
@@ -230,40 +261,39 @@ public class SQLTable {
 		for(QueryStorage queryStorage : storage) {
 			if(queryStorage instanceof Constraint) {
 				constraints.add((Constraint) queryStorage);
-			} else if(queryStorage instanceof Field) {
-				field = (Field) queryStorage;
-			} else {
-				throw new RuntimeException("Invalid QueryStorage type. Must only contain Constraints and one Field");
-			}
+			} else if(queryStorage instanceof Field) field = (Field) queryStorage;
+			else throw new RuntimeException("Invalid QueryStorage type. Must only contain Constraints and one Field");
 		}
 
 		if(field == null) throw new RuntimeException("Invalid QueryStorage type. Must only contain Constraints and one Field");
 
 		StringBuilder query = new StringBuilder("SELECT RANK() OVER (ORDER BY " + field.fieldName + " DESC) AS position FROM " + tableName);
-		if(constraints.size() > 0) query.append(" WHERE ");
+		if(!constraints.isEmpty()) query.append(" WHERE ");
 		constraint(constraints, query);
 
-		try {
-			PreparedStatement stmt = connection.prepareStatement(query.toString());
+		try (Connection conn = connectionInfo.getConnection();
+		     PreparedStatement stmt = conn.prepareStatement(query.toString())) {
 			for(int i = 0; i < constraints.size(); i++) {
 				stmt.setObject(i + 1, constraints.get(i).value);
 			}
 
-			ResultSet rs = executeQuery(stmt);
-			rs.next();
-			return rs.getInt("position");
+			try (ResultSet rs = stmt.executeQuery()) {
+				if(rs.next()) return rs.getInt("position");
+				throw new SQLException("No position found");
+			}
 		} catch(SQLException e) {
 			throw new RuntimeException(e);
 		}
 
 	}
 
-	public ResultSet getTop(int amount, Field field) {
+	public SQLResult getTop(int amount, Field field) {
 		String query = "SELECT * FROM " + tableName + " ORDER BY " + field.fieldName + " DESC LIMIT " + amount;
 		try {
-			PreparedStatement stmt = connection.prepareStatement(query);
-
-			return executeQuery(stmt);
+			Connection conn = connectionInfo.getConnection();
+			PreparedStatement stmt = conn.prepareStatement(query);
+			ResultSet rs = stmt.executeQuery();
+			return new SQLResult(conn, stmt, rs);
 		} catch(SQLException e) {
 			throw new RuntimeException(e);
 		}
@@ -274,8 +304,8 @@ public class SQLTable {
 	}
 
 	public DatabaseMetaData getMetaData() {
-		try {
-			return connection.getMetaData();
+		try (Connection conn = connectionInfo.getConnection()) {
+			return conn.getMetaData();
 		} catch(SQLException e) {
 			throw new RuntimeException(e);
 		}
@@ -289,11 +319,17 @@ public class SQLTable {
 		}
 	}
 
-	public void close() {
+	protected static void handleSqlClose(ResultSet resultSet, PreparedStatement statement) {
 		try {
-			connection.close();
-		} catch(Exception e) {
-			throw new RuntimeException(e);
+			if (resultSet != null && !resultSet.isClosed()) resultSet.close();
+		} catch (SQLException e) {
+			System.err.println("Error closing ResultSet: " + e.getMessage());
+		}
+
+		try {
+			if (statement != null && !statement.isClosed()) statement.close();
+		} catch (SQLException e) {
+			System.err.println("Error closing PreparedStatement: " + e.getMessage());
 		}
 	}
 

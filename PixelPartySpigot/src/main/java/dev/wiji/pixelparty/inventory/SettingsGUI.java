@@ -59,7 +59,7 @@ public class SettingsGUI extends GUI {
 		}
 
 		public void placeItems() {
-			ItemStack wool = new ItemStack(Material.WOOL, 1, (short) 3);
+			ItemStack wool = new ItemStack(Material.LIGHT_BLUE_WOOL, 1);
 			ItemMeta woolMeta = wool.getItemMeta();
 			woolMeta.setDisplayName(Misc.color("&bWool Floors"));
 

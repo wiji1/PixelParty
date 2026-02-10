@@ -25,20 +25,19 @@ public class TableManager {
 					new TableColumn(String.class, "skin_texture", false, false, 1000),
 					new TableColumn(String.class, "skin_signature", false, false, 1000)
 			)
-
 		);
 
 		for(LeaderboardType value : LeaderboardType.values()) {
-			List<TableColumn> colums = new ArrayList<>();
-			colums.add(new TableColumn(String.class, "uuid", false, true));
+			List<TableColumn> columns = new ArrayList<>();
+			columns.add(new TableColumn(String.class, "uuid", false, true));
 
 			for(LeaderboardStatistic stat : LeaderboardStatistic.values()) {
 				if(value != LeaderboardType.LIFETIME && stat.lifetimeOnly) continue;
-				colums.add(new TableColumn(Integer.class, stat.sqlName, false, false));
+				columns.add(new TableColumn(Integer.class, stat.sqlName, false, false));
 			}
 
 			new SQLTable(ConnectionInfo.PIXEL_PARTY, "LeaderboardData" + value.displayName,
-					new TableStructure(colums.toArray(new TableColumn[0]))
+					new TableStructure(columns.toArray(new TableColumn[0]))
 			);
 		}
 
@@ -80,5 +79,10 @@ public class TableManager {
 
 	public static SQLTable getTable(LeaderboardType type) {
 		return getTable("LeaderboardData" + type.displayName);
+	}
+
+	public static void shutdown() {
+		for(ConnectionInfo connectionInfo : ConnectionInfo.values()) connectionInfo.shutdown();
+		tables.clear();
 	}
 }

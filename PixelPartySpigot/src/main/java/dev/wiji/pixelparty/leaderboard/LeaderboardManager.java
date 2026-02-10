@@ -1,5 +1,7 @@
 package dev.wiji.pixelparty.leaderboard;
 
+import com.comphenix.protocol.PacketType;
+import com.comphenix.protocol.events.PacketContainer;
 import dev.wiji.pixelparty.PixelParty;
 import dev.wiji.pixelparty.enums.LeaderboardStatistic;
 import dev.wiji.pixelparty.enums.LeaderboardType;
@@ -11,7 +13,9 @@ import dev.wiji.pixelparty.inventory.LeaderboardGUI;
 import dev.wiji.pixelparty.messaging.PluginMessage;
 import dev.wiji.pixelparty.playerdata.LeaderboardPosition;
 import dev.wiji.pixelparty.playerdata.PixelPlayer;
+import dev.wiji.pixelparty.redis.RedisStateManager;
 import dev.wiji.pixelparty.sql.Field;
+import dev.wiji.pixelparty.sql.SQLResult;
 import dev.wiji.pixelparty.sql.SQLTable;
 import dev.wiji.pixelparty.sql.TableManager;
 import dev.wiji.pixelparty.util.Misc;
@@ -41,6 +45,7 @@ public class LeaderboardManager implements Listener {
 
 
 	public LeaderboardManager() {
+		fetchResetTimesFromRedis();
 
 		new BukkitRunnable() {
 			@Override
@@ -55,6 +60,7 @@ public class LeaderboardManager implements Listener {
 		new BukkitRunnable() {
 			@Override
 			public void run() {
+				fetchResetTimesFromRedis();
 				updateLeaderboards();
 			}
 		}.runTaskTimer(PixelParty.INSTANCE, 20 * 60, 20 * 60);
@@ -64,16 +70,17 @@ public class LeaderboardManager implements Listener {
 		LeaderboardType type = serverType == ServerType.LOBBY ? null : LeaderboardType.LIFETIME;
 
 		LeaderboardStatistic stat;
+		boolean isRanked = PixelParty.gameManager != null && PixelParty.gameManager.ranked;
 
 		switch(serverType) {
 			case LOBBY:
 				stat = null;
 				break;
 			case NORMAL:
-				stat = LeaderboardStatistic.NORMAL_WINS;
+				stat = isRanked ? LeaderboardStatistic.NORMAL_ELO : LeaderboardStatistic.NORMAL_WINS;
 				break;
 			case HYPER:
-				stat = LeaderboardStatistic.HYPER_WINS;
+				stat = isRanked ? LeaderboardStatistic.HYPER_ELO : LeaderboardStatistic.HYPER_WINS;
 				break;
 			default:
 				stat = null;
@@ -115,17 +122,27 @@ public class LeaderboardManager implements Listener {
 		return Misc.color(sb.toString());
 	}
 
+	private static void fetchResetTimesFromRedis() {
+		try {
+			RedisStateManager redis = RedisStateManager.getInstance();
+			weeklyResetTime = redis.getNextWeeklyReset();
+			monthlyResetTime = redis.getNextMonthlyReset();
+		} catch(Exception e) {
+			Bukkit.getLogger().warning("[LeaderboardManager] Failed to fetch reset times from Redis: " + e.getMessage());
+		}
+	}
+
 	@EventHandler
 	public void onPacketReceived(PacketReceiveEvent event) {
 		if(!Objects.equals(event.getPacketType().name(), "USE_ENTITY")) return;
 
 		try {
-			java.lang.reflect.Field entityID = event.getPacket().getClass().getDeclaredField("a");
-			entityID.setAccessible(true);
+			PacketContainer packet = new PacketContainer(PacketType.Play.Client.USE_ENTITY, event.getPacket());
+			int clickedEntityId = packet.getIntegers().read(0);
 
 			for(Leaderboard leaderboard : leaderboards) {
 				for(TextLine textLine : leaderboard.hologram.getTextLines()) {
-					if(textLine.getEntityId() == (int) entityID.get(event.getPacket())) {
+					if(textLine.getEntityId() == clickedEntityId) {
 						LeaderboardGUI gui = new LeaderboardGUI(event.getPlayer(), leaderboard);
 						gui.open();
 						return;
@@ -133,8 +150,8 @@ public class LeaderboardManager implements Listener {
 				}
 			}
 
-		} catch(NoSuchFieldException | IllegalAccessException e) {
-			throw new RuntimeException(e);
+		} catch(Exception e) {
+			org.bukkit.Bukkit.getLogger().warning("[LeaderboardManager] Error reading USE_ENTITY packet: " + e.getMessage());
 		}
 	}
 
@@ -159,11 +176,6 @@ public class LeaderboardManager implements Listener {
 
 			updateLeaderboards();
 		}
-
-		if(strings.get(0).equals("NEXT RESET")) {
-			weeklyResetTime = longs.get(0);
-			monthlyResetTime = longs.get(1);
-		}
 	}
 
 	public static LeaderboardPosition[] getLeaderboardPositions(LeaderboardStatistic stat, LeaderboardType type) {
@@ -183,10 +195,10 @@ public class LeaderboardManager implements Listener {
 
 		if(type != LeaderboardType.LIFETIME && stat.lifetimeOnly) return new LeaderboardPosition[10];
 
-		ResultSet rs = table.getTop(10, new Field(stat.sqlName));
 		LeaderboardPosition[] positions = new LeaderboardPosition[10];
 
-		try {
+		try (SQLResult result = table.getTop(10, new Field(stat.sqlName))) {
+			ResultSet rs = result.getResultSet();
 			int i = 0;
 			while(rs.next()) {
 				UUID uuid = UUID.fromString(rs.getString("uuid"));
@@ -194,8 +206,6 @@ public class LeaderboardManager implements Listener {
 				positions[i] = new LeaderboardPosition(uuid, stat, i + 1, rs.getInt(stat.sqlName));
 				i++;
 			}
-
-			rs.close();
 		} catch(Exception e) {
 			throw new RuntimeException(e);
 		}

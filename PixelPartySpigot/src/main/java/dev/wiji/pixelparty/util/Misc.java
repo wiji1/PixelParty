@@ -1,20 +1,11 @@
 package dev.wiji.pixelparty.util;
 
-import dev.wiji.pixelparty.enums.Group;
-import dev.wiji.pixelparty.playerdata.PixelPlayer;
-import dev.wiji.pixelparty.sql.Constraint;
-import dev.wiji.pixelparty.sql.SQLTable;
-import dev.wiji.pixelparty.sql.TableManager;
-import net.minecraft.server.v1_8_R3.EntityInsentient;
-import net.minecraft.server.v1_8_R3.EntityTypes;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 
-import java.lang.reflect.Field;
-import java.sql.ResultSet;
 import java.util.*;
 
 public class Misc {
@@ -50,9 +41,7 @@ public class Misc {
 
 	public static Player getPlayer(UUID uuid){
 		for(Player player : Bukkit.getOnlinePlayers()){
-			if(player.getUniqueId().equals(uuid)){
-				return player;
-			}
+			if(player.getUniqueId().equals(uuid)) return player;
 		}
 		return null;
 	}
@@ -63,25 +52,6 @@ public class Misc {
 
 	public static String color(String message) {
 		return ChatColor.translateAlternateColorCodes('&', message);
-	}
-
-	@SuppressWarnings("unchecked")
-	public static void registerEntity(String name, int id, Class<? extends EntityInsentient> customClass) {
-		try {
-
-			List<Map<?, ?>> dataMaps = new ArrayList<Map<?, ?>>();
-			for (Field f : EntityTypes.class.getDeclaredFields()) {
-				if (f.getType().getSimpleName().equals(Map.class.getSimpleName())) {
-					f.setAccessible(true);
-					dataMaps.add((Map<?, ?>) f.get(null));
-				}
-			}
-
-			((Map<Class<? extends EntityInsentient>, String>) dataMaps.get(1)).put(customClass, name);
-			((Map<Class<? extends EntityInsentient>, Integer>) dataMaps.get(3)).put(customClass, id);
-		} catch (Exception e) {
-			e.printStackTrace();
-		}
 	}
 
 	public static int fromFixedPoint(double fixedPoint) {

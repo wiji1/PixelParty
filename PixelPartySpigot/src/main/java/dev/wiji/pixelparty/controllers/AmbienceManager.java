@@ -19,11 +19,11 @@ public class AmbienceManager {
 	public static final long NIGHT_TIME = 18000;
 
 	public static final int FIREWORK_SPAWN_RADIUS = 35;
-	public static final Location FIREWORK_SPAWN_CORNER_1 = new Location(Bukkit.getWorld("world"), -35, 1, -35);
-
 
 	public static void init() {
-		CENTER.getWorld().setGameRuleValue("doDaylightCycle", "false");
+		CENTER.getWorld().setGameRule(GameRules.ADVANCE_TIME, false);
+		CENTER.getWorld().setGameRule(GameRules.SPAWN_MOBS, false);
+		CENTER.getWorld().setGameRule(GameRules.RANDOM_TICK_SPEED, 0);
 		CENTER.getWorld().setTime(DAY_TIME);
 
 		new BukkitRunnable() {
@@ -44,7 +44,7 @@ public class AmbienceManager {
 				int z = (int) (CENTER.getZ() + (Math.random() * MAP_RADIUS * 2) - MAP_RADIUS);
 				int y = (int) (CENTER.getY() + (Math.random() * PARTICLE_HEIGHT * 2) - PARTICLE_HEIGHT);
 
-				player.spigot().playEffect(new Location(CENTER.getWorld(), x, y, z), Effect.FIREWORKS_SPARK, 0, 0, 0, 0, 0, 0, 1, 250);
+				CENTER.getWorld().spawnParticle(Particle.FIREWORK, new Location(CENTER.getWorld(), x, y, z), 1, 0, 0, 0, 0);
 			}
 		}
 	}
@@ -96,7 +96,7 @@ public class AmbienceManager {
 	public static void launchFireworks() {
 		List<Location> launchLocations = new ArrayList<>();
 
-		for(int i = 0; i < FIREWORK_SPAWN_RADIUS; i+=5) {
+		for(int i = 0; i < FIREWORK_SPAWN_RADIUS; i += 5) {
 			Location corner1 = new Location(CENTER.getWorld(), -1 * FIREWORK_SPAWN_RADIUS, 1, -1 * FIREWORK_SPAWN_RADIUS);
 			Location corner2 = new Location(CENTER.getWorld(), FIREWORK_SPAWN_RADIUS, 1, FIREWORK_SPAWN_RADIUS);
 			Location corner3 = new Location(CENTER.getWorld(), -1 * FIREWORK_SPAWN_RADIUS, 1, FIREWORK_SPAWN_RADIUS);
@@ -132,7 +132,6 @@ public class AmbienceManager {
 				Firework fw = launchLocation.getWorld().spawn(launchLocation, Firework.class);
 				FireworkMeta fm = fw.getFireworkMeta();
 
-				//randomize power
 				fm.setPower((int) (Math.random() * 2) + 1);
 
 				fm.addEffects(FireworkEffect.builder().with(type).withColor(color).build());

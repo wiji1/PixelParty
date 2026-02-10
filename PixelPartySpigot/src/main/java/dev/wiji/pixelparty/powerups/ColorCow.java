@@ -6,11 +6,9 @@ import dev.wiji.pixelparty.enums.GameSound;
 import dev.wiji.pixelparty.objects.PixelMooshroom;
 import dev.wiji.pixelparty.objects.PowerUp;
 import dev.wiji.pixelparty.util.Misc;
-import net.minecraft.server.v1_8_R3.World;
 import org.bukkit.Bukkit;
-import org.bukkit.Effect;
 import org.bukkit.Location;
-import org.bukkit.craftbukkit.v1_8_R3.CraftWorld;
+import org.bukkit.Particle;
 import org.bukkit.entity.ArmorStand;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Slime;
@@ -24,7 +22,6 @@ public class ColorCow extends PowerUp {
 
 	public ColorCow() {
 		super("ColorCow");
-		Misc.registerEntity("ColorCow", 96, PixelMooshroom.class);
 	}
 
 	@Override
@@ -39,15 +36,11 @@ public class ColorCow extends PowerUp {
 
 		Slime slime = location.getWorld().spawn(location, Slime.class);
 		slime.setSize(1);
-		slime.setPassenger(stand);
+		slime.addPassenger(stand);
 		slime.addPotionEffect(new PotionEffect(PotionEffectType.INVISIBILITY, 999999, 0, false, false));
 
-		World nmsWorld = ((CraftWorld) player.getWorld()).getHandle();
-		PixelMooshroom colorCow = new PixelMooshroom(nmsWorld);
-		colorCow.getBukkitEntity().setPassenger(slime);
-
-		colorCow.setLocation(location.getX(), location.getY(), location.getZ(), location.getYaw(), location.getPitch());
-		nmsWorld.addEntity(colorCow);
+		PixelMooshroom colorCow = new PixelMooshroom(location);
+		colorCow.getMooshroom().addPassenger(slime);
 
 		new BukkitRunnable() {
 			@Override
@@ -56,8 +49,8 @@ public class ColorCow extends PowerUp {
 				colorCow.remove();
 				stand.remove();
 
-				if(colorCow.getBukkitEntity().getLocation().getY() < 0) return;
-				explode(colorCow.getBukkitEntity().getLocation().clone());
+				if(colorCow.getMooshroom().getLocation().getY() < 0) return;
+				explode(colorCow.getMooshroom().getLocation().clone());
 			}
 		}.runTaskLater(PixelParty.INSTANCE, 20 * 3);
 
@@ -69,7 +62,7 @@ public class ColorCow extends PowerUp {
 
 		if(!floorManager.isOnFloor(location)) return;
 
-		location.getWorld().playEffect(location.clone().add(0, 1, 0), Effect.EXPLOSION_HUGE, 1);
+		location.getWorld().spawnParticle(Particle.EXPLOSION, location.clone().add(0, 1, 0), 1);
 		GameSound.COLOR_COW.play(location);
 
 		floorManager.paint(location, floorManager.chosenColor);

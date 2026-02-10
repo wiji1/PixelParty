@@ -1,10 +1,12 @@
 package dev.wiji.pixelparty.util;
 
-import com.mojang.authlib.GameProfile;
-import com.mojang.authlib.properties.Property;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import dev.wiji.pixelparty.sql.SQLResult;
+import org.bukkit.profile.PlayerProfile;
+import org.bukkit.profile.PlayerTextures;
 import dev.wiji.pixelparty.enums.Group;
 import dev.wiji.pixelparty.enums.Skin;
-import dev.wiji.pixelparty.playerdata.PixelPlayer;
 import dev.wiji.pixelparty.sql.Constraint;
 import dev.wiji.pixelparty.sql.Field;
 import dev.wiji.pixelparty.sql.SQLTable;
@@ -16,7 +18,9 @@ import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.SkullMeta;
 
+import java.net.URL;
 import java.sql.ResultSet;
+import java.util.Base64;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -40,15 +44,12 @@ public class MetaDataUtil {
 			group = data.getGroup();
 			name = ChatColor.stripColor(data.getName());
 		} else {
-			ResultSet rs = getCachedPlayerData(uuid);
-
-			try {
+			try (SQLResult result = getCachedPlayerData(uuid)) {
+				ResultSet rs = result.getResultSet();
 				if(rs.next()) {
 					name = rs.getString("name");
 					group = Group.fromString(rs.getString("user_group"));
 				}
-
-				rs.close();
 			} catch(Exception e) { e.printStackTrace(); }
 		}
 
@@ -67,22 +68,18 @@ public class MetaDataUtil {
 
 		Group group;
 
-		if(metaData.containsKey(uuid)) {
-			group = metaData.get(uuid).getGroup();
-		} else {
-			group = Group.getGroup(uuid);
-		}
+		if(metaData.containsKey(uuid)) group = metaData.get(uuid).getGroup();
+		else group = Group.getGroup(uuid);
 
 		String groupPrefix = group.getChatColor().toString();
 		String rankName = group == Group.DEFAULT ? "" : "[" + group.getDisplayName() + "] " ;
 
 		metaData.put(uuid, new MetaData(name, group, getCachedSkin(uuid)));
 
-		return ChatColor.translateAlternateColorCodes('&',
-				groupPrefix + rankName + name);
+		return ChatColor.translateAlternateColorCodes('&', groupPrefix + rankName + name);
 	}
 
-	public static ResultSet getCachedPlayerData(UUID uuid) {
+	public static SQLResult getCachedPlayerData(UUID uuid) {
 		SQLTable table = TableManager.getTable("PlayerCache");
 		if(table == null) throw new RuntimeException("SQL Table failed to register!");
 
@@ -96,28 +93,19 @@ public class MetaDataUtil {
 		SQLTable table = TableManager.getTable("PlayerCache");
 		if(table == null) throw new RuntimeException("SQL Table failed to register!");
 
-		ResultSet rs = table.selectRow(new Constraint("uuid", uuid.toString()),
+		try (SQLResult result = table.selectRow(new Constraint("uuid", uuid.toString()),
 				new Field("skin_texture"),
 				new Field("skin_signature")
-		);
-
-		try {
+		)) {
+			ResultSet rs = result.getResultSet();
 			if(rs.next()) {
 				return new MinecraftSkin(rs.getString("skin_texture"), rs.getString("skin_signature"));
 			}
-
-			rs.close();
 		} catch (Exception e) {
 			e.printStackTrace();
 		}
 
 		return null;
-	}
-
-
-	public static void skinProfile(GameProfile profile, String texture, String signature) {
-		profile.getProperties().removeAll("textures");
-		profile.getProperties().put("textures", new Property("textures", texture, signature));
 	}
 
 	public static ItemStack getPlayerSkull(MinecraftSkin skin) {
@@ -128,22 +116,26 @@ public class MetaDataUtil {
 		return getPlayerSkull(skin.getTexture(), skin.getSignature());
 	}
 
+	//TODO: Change this to a non-deprecated method
 	public static ItemStack getPlayerSkull(String texture, String signature) {
-		org.bukkit.inventory.ItemStack head = new org.bukkit.inventory.ItemStack(Material.SKULL_ITEM, 1, (byte) 3);
+		ItemStack head = new ItemStack(Material.PLAYER_HEAD, 1);
 		SkullMeta meta = (SkullMeta) head.getItemMeta();
 
-		GameProfile profile = new GameProfile(UUID.randomUUID(), null);
-
-		profile.getProperties().removeAll("textures");
-		profile.getProperties().put("textures", new Property("textures", texture));
-
 		try {
-			java.lang.reflect.Field profileField = meta.getClass().getDeclaredField("profile");
-			profileField.setAccessible(true);
-			profileField.set(meta, profile);
+			String decoded = new String(Base64.getDecoder().decode(texture));
+			JsonObject json = JsonParser.parseString(decoded).getAsJsonObject();
+			JsonObject texturesObj = json.getAsJsonObject("textures");
+			JsonObject skinObj = texturesObj.getAsJsonObject("SKIN");
+			String skinUrl = skinObj.get("url").getAsString();
 
-		} catch (IllegalArgumentException | NoSuchFieldException | SecurityException | IllegalAccessException error) {
-			error.printStackTrace();
+			PlayerProfile profile = Bukkit.createPlayerProfile(UUID.randomUUID(), "");
+			PlayerTextures textures = profile.getTextures();
+			textures.setSkin(new URL(skinUrl));
+			profile.setTextures(textures);
+
+			meta.setOwnerProfile(profile);
+		} catch (Exception error) {
+			Bukkit.getLogger().warning("Failed to set custom skull texture: " + error.getMessage());
 		}
 
 		head.setItemMeta(meta);

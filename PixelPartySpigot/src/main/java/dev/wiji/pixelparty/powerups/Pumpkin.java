@@ -22,7 +22,7 @@ public class Pumpkin extends PowerUp {
 	public void onActivate(Player player, Location location) {
 		pumpkinPlayers.add(player);
 
-		ItemStack pumpkin = new ItemStack(Material.PUMPKIN);
+		ItemStack pumpkin = new ItemStack(Material.JACK_O_LANTERN);
 		ItemMeta pumpkinMeta = pumpkin.getItemMeta();
 		pumpkinMeta.setDisplayName(Misc.color("&6Cursed Pumpkin"));
 		List<String> lore = new ArrayList<>();

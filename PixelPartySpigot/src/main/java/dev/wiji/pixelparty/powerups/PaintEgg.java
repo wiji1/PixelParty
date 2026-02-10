@@ -1,13 +1,13 @@
 package dev.wiji.pixelparty.powerups;
 
-import de.tr7zw.nbtapi.NBTItem;
+import dev.wiji.pixelparty.util.ItemNBTUtil;
 import dev.wiji.pixelparty.PixelParty;
 import dev.wiji.pixelparty.controllers.FloorManager;
 import dev.wiji.pixelparty.enums.GameSound;
 import dev.wiji.pixelparty.enums.NBTTag;
 import dev.wiji.pixelparty.objects.PowerUp;
 import dev.wiji.pixelparty.util.Misc;
-import org.bukkit.Effect;
+import org.bukkit.Particle;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.entity.Chicken;
@@ -43,11 +43,9 @@ public class PaintEgg extends PowerUp {
 
 		meta.setLore(lore);
 		egg.setItemMeta(meta);
+		ItemNBTUtil.setBoolean(egg, NBTTag.PAINT_EGG, true);
 
-		NBTItem nbtItem = new NBTItem(egg, true);
-		nbtItem.setBoolean(NBTTag.PAINT_EGG.getRef(), true);
-
-		player.getInventory().addItem(nbtItem.getItem());
+		player.getInventory().addItem(egg);
 	}
 
 	@EventHandler
@@ -61,7 +59,7 @@ public class PaintEgg extends PowerUp {
 
 		if(!floorManager.isOnFloor(eggLoc)) return;
 
-		event.getEntity().getWorld().playEffect(eggLoc, Effect.EXPLOSION_HUGE, 1);
+		event.getEntity().getWorld().spawnParticle(Particle.EXPLOSION, eggLoc, 1);
 		GameSound.PAINT_EGG.play(eggLoc);
 
 		floorManager.paint(eggLoc, floorManager.chosenColor);

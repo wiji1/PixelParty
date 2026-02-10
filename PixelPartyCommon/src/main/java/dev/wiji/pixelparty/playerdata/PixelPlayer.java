@@ -3,7 +3,6 @@ package dev.wiji.pixelparty.playerdata;
 import dev.wiji.pixelparty.enums.Group;
 import dev.wiji.pixelparty.enums.LeaderboardStatistic;
 import dev.wiji.pixelparty.enums.LeaderboardType;
-import dev.wiji.pixelparty.misc.Pair;
 import dev.wiji.pixelparty.sql.*;
 import org.bukkit.entity.Player;
 
@@ -27,12 +26,9 @@ public class PixelPlayer {
 
 	public Integer volume = 50;
 	public Boolean pausedMusic = false;
-
 	public Boolean woolFloor = false;
 
 	public transient LeaderboardData[] leaderboardData = new LeaderboardData[LeaderboardType.values().length];
-
-	public transient List<Pair<Integer, Integer>> loadedChunks = new ArrayList<>();
 
 	public PixelPlayer(Player player) {
 		this(player.getUniqueId());
@@ -49,46 +45,41 @@ public class PixelPlayer {
 		SQLTable table = TableManager.getTable("PlayerData");
 		if(table == null) throw new RuntimeException("PlayerData table failed to register!");
 
-		ResultSet rs = table.selectRow(new Constraint("uuid", uuid.toString()));
-
-		try {
+		try (SQLResult result = table.selectRow(new Constraint("uuid", uuid.toString()))) {
+			ResultSet rs = result.getResultSet();
 			if(!rs.next()) return;
-		} catch(SQLException e) { throw new RuntimeException(e); }
 
-		for(Field field : getClass().getDeclaredFields()) {
-			if(Modifier.isStatic(field.getModifiers()) || Modifier.isTransient(field.getModifiers())) continue;
+			for(Field field : getClass().getDeclaredFields()) {
+				if(Modifier.isStatic(field.getModifiers()) || Modifier.isTransient(field.getModifiers())) continue;
 
-			Class<?> type = field.getType();
-			String name = field.getName();
-			boolean toDeserialize = false;
+				Class<?> type = field.getType();
+				String name = field.getName();
+				boolean toDeserialize = false;
 
-			Method method;
-			TableStructure.Clazz clazz;
+				Method method;
+				TableStructure.Clazz clazz;
 
-			try {
-				clazz = TableStructure.Clazz.valueOf(type.getSimpleName());
-			} catch(IllegalArgumentException e) {
-				clazz = TableStructure.Clazz.String;
-				toDeserialize = true;
-			}
-
-			try {
-				method = ResultSet.class.getMethod("get" + (clazz.name().equals("Integer") ? "Int" : clazz.name()), String.class);
-			} catch(NoSuchMethodException e) { throw new RuntimeException(e); }
-
-			try {
-				Object value = method.invoke(rs, name);
-				if(toDeserialize) {
-					Method fromString = type.getMethod("fromString", String.class);
-					value = fromString.invoke(null, (String) value);
+				try {
+					clazz = TableStructure.Clazz.valueOf(type.getSimpleName());
+				} catch(IllegalArgumentException e) {
+					clazz = TableStructure.Clazz.String;
+					toDeserialize = true;
 				}
-				field.set(this, value);
-			} catch(Exception e) { throw new RuntimeException(e); }
 
-		}
+				try {
+					method = ResultSet.class.getMethod("get" + (clazz.name().equals("Integer") ? "Int" : clazz.name()), String.class);
+				} catch(NoSuchMethodException e) { throw new RuntimeException(e); }
 
-		try {
-			rs.close();
+				try {
+					Object value = method.invoke(rs, name);
+					if(toDeserialize) {
+						Method fromString = type.getMethod("fromString", String.class);
+						value = fromString.invoke(null, value.toString());
+					}
+					field.set(this, value);
+				} catch(Exception e) { throw new RuntimeException(e); }
+
+			}
 		} catch(SQLException e) { throw new RuntimeException(e); }
 	}
 

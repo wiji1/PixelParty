@@ -1,6 +1,6 @@
 package dev.wiji.pixelparty.powerups;
 
-import de.tr7zw.nbtapi.NBTItem;
+import dev.wiji.pixelparty.util.ItemNBTUtil;
 import dev.wiji.pixelparty.enums.NBTTag;
 import dev.wiji.pixelparty.objects.PowerUp;
 import dev.wiji.pixelparty.util.Misc;
@@ -9,9 +9,9 @@ import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.entity.PotionSplashEvent;
+import org.bukkit.Material;
 import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.meta.ItemMeta;
-import org.bukkit.potion.Potion;
+import org.bukkit.inventory.meta.PotionMeta;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import org.bukkit.potion.PotionType;
@@ -27,11 +27,10 @@ public class JumpPotion extends PowerUp {
 
 	@Override
 	public void onActivate(Player player, Location location) {
-		Potion potion = new Potion(PotionType.JUMP, 2);
-		potion.setSplash(true);
+		ItemStack potionItem = new ItemStack(Material.SPLASH_POTION);
+		PotionMeta meta = (PotionMeta) potionItem.getItemMeta();
 
-		ItemStack potionItem = potion.toItemStack(1);
-		ItemMeta meta = potionItem.getItemMeta();
+		meta.setBasePotionType(PotionType.LEAPING);
 		meta.setDisplayName(Misc.color("&a&lJump Boost"));
 
 		List<String> lore = new ArrayList<>();
@@ -40,9 +39,7 @@ public class JumpPotion extends PowerUp {
 
 		meta.setLore(lore);
 		potionItem.setItemMeta(meta);
-
-		NBTItem nbtItem = new NBTItem(potionItem, true);
-		nbtItem.setBoolean(NBTTag.JUMP_POTION.getRef(), true);
+		ItemNBTUtil.setBoolean(potionItem, NBTTag.JUMP_POTION, true);
 
 		player.getInventory().addItem(potionItem);
 	}
@@ -50,13 +47,12 @@ public class JumpPotion extends PowerUp {
 	@EventHandler
 	public void onPotionSplash(PotionSplashEvent event) {
 		ItemStack potion = event.getPotion().getItem();
+		if(!ItemNBTUtil.hasTag(potion, NBTTag.JUMP_POTION)) return;
 
-		NBTItem nbtItem = new NBTItem(potion);
-		if(!nbtItem.hasKey(NBTTag.JUMP_POTION.getRef())) return;
 		event.setCancelled(true);
 
 		for(LivingEntity player : event.getAffectedEntities()) {
-			player.addPotionEffect(new PotionEffect(PotionEffectType.JUMP, 20 * 30, 1));
+			player.addPotionEffect(new PotionEffect(PotionEffectType.JUMP_BOOST, 20 * 30, 1));
 		}
 	}
 }

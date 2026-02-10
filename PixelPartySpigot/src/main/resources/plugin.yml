@@ -1,8 +1,10 @@
 name: PixelParty
 main: dev.wiji.pixelparty.PixelParty
 version: 1.0.0
+api-version: '1.21'
 author: wiji
+depend: [ProtocolLib]
+softdepend: [NoteBlockAPI]
 commands:
   test:
-  menu:
   pwp:

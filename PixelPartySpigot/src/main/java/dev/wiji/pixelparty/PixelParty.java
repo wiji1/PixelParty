@@ -1,6 +1,9 @@
 package dev.wiji.pixelparty;
 
-import dev.wiji.pixelparty.commands.MenuCommand;
+import dev.kyriji.bigminecraftapi.BigMinecraftAPI;
+import dev.kyriji.bigminecraftapi.enums.InstanceState;
+import dev.kyriji.bigminecraftapi.objects.MinecraftInstance;
+import dev.wiji.pixelparty.bmc.BMCClient;
 import dev.wiji.pixelparty.commands.PwpCommand;
 import dev.wiji.pixelparty.commands.TestCommand;
 import dev.wiji.pixelparty.controllers.*;
@@ -14,6 +17,7 @@ import dev.wiji.pixelparty.messaging.RedisManager;
 import dev.wiji.pixelparty.objects.Floor;
 import dev.wiji.pixelparty.objects.PowerUp;
 import dev.wiji.pixelparty.powerups.*;
+import dev.wiji.pixelparty.redis.RedisStateManager;
 import dev.wiji.pixelparty.sql.TableManager;
 import net.kyori.adventure.platform.bukkit.BukkitAudiences;
 import org.bukkit.Bukkit;
@@ -24,6 +28,9 @@ import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.io.File;
+import java.net.InetAddress;
+import java.net.UnknownHostException;
+import java.util.Objects;
 
 public class PixelParty extends JavaPlugin implements PixelPartyPlugin {
 	public static PixelParty INSTANCE;
@@ -36,22 +43,33 @@ public class PixelParty extends JavaPlugin implements PixelPartyPlugin {
 	public static Player owner = null;
 
 	public FileConfiguration config;
+	public String serverName;
 
 	@Override
 	public void onEnable() {
 		INSTANCE = this;
-		serverType = ServerType.getServerType(getServerName());
+		serverType = determineServerType();
+
 		loadConfig();
 		config = YamlConfiguration.loadConfiguration(new File(getDataFolder().getPath() + "/config.yml"));
 
+		BMCClient.init();
 
+		InetAddress addr;
+		try { addr = InetAddress.getLocalHost(); } catch(UnknownHostException e) { throw new RuntimeException(e); }
+		String ip = addr.getHostAddress();
+
+		for(MinecraftInstance instance : BigMinecraftAPI.getNetworkManager().getInstances()) {
+			if(!instance.getIp().equals(ip)) continue;
+			serverName = instance.getName().toUpperCase();
+		}
+
+		if(serverName == null) serverName = "UNKNOWN";
+
+		RedisStateManager.init();
 		RedisManager.init(this);
 		TableManager.registerTables(this);
 		PacketInjector.initialise();
-
-		PluginMessage response = new PluginMessage();
-		response.writeString("SERVER START");
-		response.send();
 
 		getServer().getPluginManager().registerEvents(new GUIManager(), this);
 		getServer().getPluginManager().registerEvents(new ChatManager(), this);
@@ -65,13 +83,21 @@ public class PixelParty extends JavaPlugin implements PixelPartyPlugin {
 
 		adventure = BukkitAudiences.create(this);
 
-		if(serverType == ServerType.LOBBY) getServer().getPluginManager().registerEvents(new LobbyManager(), this);
+		if(serverType == ServerType.LOBBY) {
+			getServer().getPluginManager().registerEvents(new LobbyManager(), this);
+			new LeaderboardResetChecker().start();
+		}
+
 		getServer().getPluginManager().registerEvents(new LeaderboardManager(), this);
-		if(serverType == ServerType.LOBBY) return;
+		if(serverType == ServerType.LOBBY) {
+			BMCClient.getInstance().setInstanceState(InstanceState.RUNNING);
+			return;
+		}
 
 		gameManager = new GameManager();
 
-		getCommand("menu").setExecutor(new MenuCommand());
+		if (System.getenv("RANKED_MODE") != null && gameManager != null) gameManager.ranked = true;
+
 		getCommand("test").setExecutor(new TestCommand());
 		getCommand("pwp").setExecutor(new PwpCommand());
 
@@ -79,16 +105,31 @@ public class PixelParty extends JavaPlugin implements PixelPartyPlugin {
 
 		getServer().getPluginManager().registerEvents(new ScoreboardHandler(), this);
 		getServer().getPluginManager().registerEvents(new SpectatorManager(), this);
-//		getServer().getPluginManager().registerEvents(new AntiCheat(), this);
 		getServer().getPluginManager().registerEvents(gameManager, this);
 
 		registerFloors();
 		registerPowerUps();
+
+		BMCClient.getInstance().setInstanceState(InstanceState.RUNNING);
+	}
+
+	private ServerType determineServerType() {
+		String envType = System.getenv("SERVER_TYPE");
+		if (envType != null) {
+			return ServerType.valueOf(envType);
+		}
+
+		return ServerType.getServerType(getServerName());
 	}
 
 	@Override
 	public void onDisable() {
 		RedisManager.cleanUp();
+
+		if (RedisStateManager.getInstance() != null) RedisStateManager.getInstance().close();
+
+		PacketInjector.cleanup();
+		TableManager.shutdown();
 
 		if(adventure != null) {
 			adventure.close();
@@ -98,13 +139,20 @@ public class PixelParty extends JavaPlugin implements PixelPartyPlugin {
 
 	@Override
 	public String getServerName() {
-		return getServer().getServerName();
+		return serverName;
 	}
 
 	@Override
 	public void callMessageEvent(PluginMessage message, String channel) {
 		MessageEvent event = new MessageEvent(message, channel);
 		Bukkit.getPluginManager().callEvent(event);
+	}
+
+	public String getInstanceId() {
+		String instanceId = System.getenv("INSTANCE_ID");
+		if (instanceId != null) return instanceId;
+
+		return "UNKNOWN";
 	}
 
 	@Override
@@ -118,6 +166,9 @@ public class PixelParty extends JavaPlugin implements PixelPartyPlugin {
 
 		floorManager.setStartFloor(new Floor("Hypixel", "start", Floor.FloorType.STATIC));
 		floorManager.setEndFloor(new Floor("End", "end", Floor.FloorType.STATIC));
+
+		// Place the starting floor during server initialization for pre-game lobby
+		floorManager.buildFloor();
 
 		floorManager.registerFloor(new Floor("Blue Heart", "d2", Floor.FloorType.STATIC));
 		floorManager.registerFloor(new Floor("Bubbles", "d3", Floor.FloorType.DYNAMIC));
@@ -153,9 +204,6 @@ public class PixelParty extends JavaPlugin implements PixelPartyPlugin {
 		floorManager.registerFloor(new Floor("Sun", "b3", Floor.FloorType.DYNAMIC));
 		floorManager.registerFloor(new Floor("Vibrant", "c2", Floor.FloorType.DYNAMIC));
 		floorManager.registerFloor(new Floor("ZigZag", "c6", Floor.FloorType.DYNAMIC));
-
-
-
 	}
 
 	public void registerPowerUps() {

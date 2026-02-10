@@ -1,6 +1,6 @@
 package dev.wiji.pixelparty.powerups;
 
-import de.tr7zw.nbtapi.NBTItem;
+import dev.wiji.pixelparty.util.ItemNBTUtil;
 import dev.wiji.pixelparty.PixelParty;
 import dev.wiji.pixelparty.enums.NBTTag;
 import dev.wiji.pixelparty.objects.PowerUp;
@@ -11,9 +11,9 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.entity.PotionSplashEvent;
 import org.bukkit.inventory.ItemFlag;
+import org.bukkit.Material;
 import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.meta.ItemMeta;
-import org.bukkit.potion.Potion;
+import org.bukkit.inventory.meta.PotionMeta;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import org.bukkit.potion.PotionType;
@@ -30,13 +30,12 @@ public class SpeedPotion extends PowerUp {
 
 	@Override
 	public void onActivate(Player player, Location location) {
-		Potion potion = new Potion(PotionType.SPEED, 2);
-		potion.setSplash(true);
+		ItemStack potionItem = new ItemStack(Material.SPLASH_POTION);
+		PotionMeta meta = (PotionMeta) potionItem.getItemMeta();
 
-		ItemStack potionItem = potion.toItemStack(1);
-		ItemMeta meta = potionItem.getItemMeta();
+		meta.setBasePotionType(PotionType.SWIFTNESS);
 		meta.setDisplayName(Misc.color("&bSpeed Boost"));
-		meta.addItemFlags(ItemFlag.HIDE_POTION_EFFECTS);
+		meta.addItemFlags(ItemFlag.HIDE_ADDITIONAL_TOOLTIP);
 
 		List<String> lore = new ArrayList<>();
 		lore.add(Misc.color("&7Gives you and nearby players a"));
@@ -44,9 +43,7 @@ public class SpeedPotion extends PowerUp {
 
 		meta.setLore(lore);
 		potionItem.setItemMeta(meta);
-
-		NBTItem nbtItem = new NBTItem(potionItem, true);
-		nbtItem.setBoolean(NBTTag.SPEED_POTION.getRef(), true);
+		ItemNBTUtil.setBoolean(potionItem, NBTTag.SPEED_POTION, true);
 
 		player.getInventory().addItem(potionItem);
 	}
@@ -54,9 +51,7 @@ public class SpeedPotion extends PowerUp {
 	@EventHandler
 	public void onPotionSplash(PotionSplashEvent event) {
 		ItemStack potion = event.getPotion().getItem();
-
-		NBTItem nbtItem = new NBTItem(potion);
-		if(!nbtItem.hasKey(NBTTag.SPEED_POTION.getRef())) return;
+		if(!ItemNBTUtil.hasTag(potion, NBTTag.SPEED_POTION)) return;
 		event.setCancelled(true);
 
 		for(LivingEntity player : event.getAffectedEntities()) {

@@ -6,7 +6,6 @@ import dev.wiji.pixelparty.enums.Skin;
 import dev.wiji.pixelparty.objects.PracticeProfile;
 import dev.wiji.pixelparty.util.MetaDataUtil;
 import dev.wiji.pixelparty.util.Misc;
-import dev.wiji.pixelparty.util.SkinUtil;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.entity.Player;
@@ -83,7 +82,7 @@ public class PrivacyGUI extends GUI{
 			meta.setLore(lore);
 			visibility.setItemMeta(meta);
 
-			addTaggedItem(getInventory().getSize() - (5 + (players.size() == 0 ? 9 : 0)), () -> visibility, (event) -> {
+			addTaggedItem(getInventory().getSize() - (5 + (players.isEmpty() ? 9 : 0)), () -> visibility, (event) -> {
 				GameSound.SUCCESS.play(player);
 				profile.setPrivate(!profile.isPrivate());
 				setItems();

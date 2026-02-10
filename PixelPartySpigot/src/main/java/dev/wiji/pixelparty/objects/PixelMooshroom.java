@@ -1,34 +1,55 @@
 package dev.wiji.pixelparty.objects;
 
 import dev.wiji.pixelparty.PixelParty;
-import net.minecraft.server.v1_8_R3.*;
+import org.bukkit.Location;
+import org.bukkit.entity.MushroomCow;
 import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.scheduler.BukkitTask;
 
-public class PixelMooshroom extends EntityMushroomCow {
-	BukkitTask task;
+public class PixelMooshroom {
+	private MushroomCow mooshroom;
+	private BukkitTask task;
+	private final Location spawnLocation;
 
-	public PixelMooshroom(World world) {
-		super(world);
+	public PixelMooshroom(Location location) {
+		this.spawnLocation = location;
+		spawn();
+	}
 
-		getAttributeInstance(GenericAttributes.MOVEMENT_SPEED).setValue(0.17);
-		setAge(-100000);
+	private void spawn() {
+		mooshroom = spawnLocation.getWorld().spawn(spawnLocation, MushroomCow.class, m -> {
+			m.setAI(true);
+			m.setBaby();
+			m.setAgeLock(true);
+			m.setSilent(true);
+			m.setVariant(MushroomCow.Variant.RED);
+		});
 
+		//TODO: This pathfinding sucks
 		task = new BukkitRunnable() {
 			@Override
 			public void run() {
-				Vec3D vec3d = RandomPositionGenerator.a(PixelMooshroom.this, 5, 4);
-				double a = vec3d.a;
-				double b = vec3d.b;
-				double c = vec3d.c;
+				if (mooshroom == null || !mooshroom.isValid()) {
+					cancel();
+					return;
+				}
 
-				getNavigation().a(a, b, c, 2.0);
+				double x = mooshroom.getLocation().getX() + (Math.random() - 0.5) * 10;
+				double y = mooshroom.getLocation().getY();
+				double z = mooshroom.getLocation().getZ() + (Math.random() - 0.5) * 10;
+
+				Location target = new Location(mooshroom.getWorld(), x, y, z);
+				mooshroom.getPathfinder().moveTo(target, 0.17);
 			}
 		}.runTaskTimer(PixelParty.INSTANCE, 0, 1);
 	}
 
 	public void remove() {
-		this.die();
-		task.cancel();
+		if (task != null) task.cancel();
+		if (mooshroom != null) mooshroom.remove();
+	}
+
+	public MushroomCow getMooshroom() {
+		return mooshroom;
 	}
 }

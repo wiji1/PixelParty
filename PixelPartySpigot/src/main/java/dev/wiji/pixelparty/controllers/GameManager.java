@@ -1,7 +1,11 @@
 package dev.wiji.pixelparty.controllers;
 
-import de.tr7zw.nbtapi.NBTItem;
+import dev.wiji.pixelparty.util.BlockDataUtil;
+import dev.wiji.pixelparty.util.ItemNBTUtil;
+import dev.kyriji.bigminecraftapi.BigMinecraftAPI;
+import dev.kyriji.bigminecraftapi.enums.InstanceState;
 import dev.wiji.pixelparty.PixelParty;
+import dev.wiji.pixelparty.bmc.BMCClient;
 import dev.wiji.pixelparty.enums.*;
 import dev.wiji.pixelparty.events.MessageEvent;
 import dev.wiji.pixelparty.leaderboard.LeaderboardManager;
@@ -10,6 +14,7 @@ import dev.wiji.pixelparty.objects.PowerUp;
 import dev.wiji.pixelparty.objects.PracticeProfile;
 import dev.wiji.pixelparty.playerdata.LeaderboardData;
 import dev.wiji.pixelparty.playerdata.PixelPlayer;
+import dev.wiji.pixelparty.redis.RedisStateManager;
 import dev.wiji.pixelparty.util.Color;
 import dev.wiji.pixelparty.util.ELOMatch;
 import dev.wiji.pixelparty.util.MetaDataUtil;
@@ -71,21 +76,16 @@ public class GameManager implements Listener {
 	}
 
 	public void startGame() {
-		PluginMessage response = new PluginMessage();
-		response.writeString("GAME START");
-		response.send();
+		BMCClient.getInstance().setInstanceState(InstanceState.BLOCKED);
 
 		musicManager.playMusic();
-
 		ScoreboardHandler.setupTeams();
 
-		PluginMessage lock = new PluginMessage().writeString("LOCK PLAYERS");
 		for(UUID alivePlayer : queueManager.queuedPlayers) {
-			registerPlayer(Bukkit.getPlayer(alivePlayer));
+			registerPlayer(Objects.requireNonNull(Bukkit.getPlayer(alivePlayer)));
 
-			lock.writeString(alivePlayer.toString());
+			if(ranked) RedisStateManager.getInstance().lockPlayer(alivePlayer);
 		}
-		if(ranked) lock.send();
 
 		AmbienceManager.setNight();
 
@@ -102,6 +102,7 @@ public class GameManager implements Listener {
 		player.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, Integer.MAX_VALUE, 1, false, false));
 		PlayerManager.giveBoots(player);
 		MusicManager.giveHeads(player);
+		musicManager.addPlayer(player);
 		ScoreboardHandler.setToAliveTeam(player);
 		if(PixelParty.serverType == ServerType.PRACTICE) {
 			PracticeManager.giveSettingsItem(player);
@@ -163,10 +164,9 @@ public class GameManager implements Listener {
 
 			match.calculateELOs();
 
-			PluginMessage unlock = new PluginMessage().writeString("UNLOCK PLAYERS");
 			for(UUID uuid : placementMap.keySet()) {
 				PixelPlayer pixelPlayer = PixelPlayer.getPixelPlayer(uuid);
-				unlock.writeString(uuid.toString());
+				RedisStateManager.getInstance().unlockPlayer(uuid);
 
 				if(round < 15) continue;
 
@@ -174,11 +174,9 @@ public class GameManager implements Listener {
 					int newElo = match.getELO(uuid);
 					leaderboardDatum.setValue(statistic, newElo);
 				}
-
 				pixelPlayer.save();
 			}
 
-			unlock.send();
 			if(round < 15) Bukkit.broadcastMessage(Misc.color("&7&oYour ELO was not effected since the game ended before round 15."));
 			else sendEloUpdateMessage(match);
 		}
@@ -186,6 +184,8 @@ public class GameManager implements Listener {
 
 		for(UUID alivePlayer : alivePlayers) {
 			Player player = Bukkit.getPlayer(alivePlayer);
+			if (player == null) continue;
+
 			spawnPlayer(player);
 			player.getInventory().clear();
 			SpectatorManager.setSpectator(player);
@@ -210,7 +210,14 @@ public class GameManager implements Listener {
 		new BukkitRunnable() {
 			@Override
 			public void run() {
-				sendGameEnd();
+				Bukkit.getOnlinePlayers().forEach(player -> {
+					BigMinecraftAPI.getNetworkManager().queuePlayer(player.getUniqueId(), "lobby");
+				});
+
+				Bukkit.getScheduler().runTaskLater(PixelParty.INSTANCE, () -> {
+					BMCClient.getInstance().setInstanceState(InstanceState.STOPPING);
+					Bukkit.shutdown();
+				}, 20 * 15);
 			}
 		}.runTaskLater(PixelParty.INSTANCE, 20 * 10);
 	}
@@ -233,7 +240,7 @@ public class GameManager implements Listener {
 				if(ticks == 0) {
 					floorManager.chooseColor();
 					setHotBarSlots();
-					playSound(Sound.NOTE_BASS, 2, 0.4F + (alertsLeft) * 0.2F);
+					playSound(Sound.BLOCK_NOTE_BLOCK_BASS, 2, 0.4F + (alertsLeft) * 0.2F);
 					bossBarManager.updateBar(generateBarColor(alertsLeft));
 
 					if(practiceProfile.isPaused()) ticks++;
@@ -253,7 +260,7 @@ public class GameManager implements Listener {
 						return;
 					}
 
-					playSound(Sound.NOTE_BASS, 2, 0.4F + (alertsLeft) * 0.2F);
+					playSound(Sound.BLOCK_NOTE_BLOCK_BASS, 2, 0.4F + (alertsLeft) * 0.2F);
 					bossBarManager.updateBar(generateBarColor(alertsLeft ));
 					givePlayersItem();
 
@@ -312,7 +319,8 @@ public class GameManager implements Listener {
 	}
 
 	public void givePlayersItem() {
-		ItemStack itemStack = new ItemStack(Material.STAINED_CLAY, 1, floorManager.chosenColor);
+		Material baseMaterial = BlockDataUtil.getMaterialForColor(floorManager.chosenColor, false);
+		ItemStack itemStack = new ItemStack(baseMaterial, 1);
 		ItemMeta itemMeta = itemStack.getItemMeta();
 
 		Color color = Color.fromData(floorManager.chosenColor);
@@ -320,9 +328,7 @@ public class GameManager implements Listener {
 
 		itemMeta.setDisplayName(ChatColor.BOLD + color.getName());
 		itemStack.setItemMeta(itemMeta);
-
-		NBTItem nbtItem = new NBTItem(itemStack, true);
-		nbtItem.setBoolean(NBTTag.COLOR_BLOCK.getRef(), true);
+		ItemNBTUtil.setBoolean(itemStack, NBTTag.COLOR_BLOCK, true);
 
 		for(UUID alivePlayer : alivePlayers) {
 			ItemStack item = itemStack.clone();
@@ -330,7 +336,10 @@ public class GameManager implements Listener {
 			Player player = Bukkit.getPlayer(alivePlayer);
 			PixelPlayer pixelPlayer = PixelPlayer.getPixelPlayer(player);
 
-			if(pixelPlayer.woolFloor) item.setType(Material.WOOL);
+			if(pixelPlayer.woolFloor) {
+				Material woolMaterial = dev.wiji.pixelparty.util.BlockDataUtil.getMaterialForColor(floorManager.chosenColor, true);
+				item.setType(woolMaterial);
+			}
 
 			if(PracticeManager.isInSettings(player)) continue;
 
@@ -341,6 +350,8 @@ public class GameManager implements Listener {
 	public void setHotBarSlots() {
 		for(UUID alivePlayer : alivePlayers) {
 			Player player = Bukkit.getPlayer(alivePlayer);
+			if (player == null) continue;
+
 			if(PracticeManager.isInSettings(player)) continue;
 			player.getInventory().setHeldItemSlot(8);
 		}
@@ -349,29 +360,13 @@ public class GameManager implements Listener {
 	public void removePlayersItem() {
 		for(UUID alivePlayer : alivePlayers) {
 			Player player = Bukkit.getPlayer(alivePlayer);
+			if (player == null) continue;
 
 			for(ItemStack content : player.getInventory().getContents()) {
 				if(Misc.isAirOrNull(content)) continue;
-				NBTItem nbtItem = new NBTItem(content);
-
-				if(nbtItem.hasKey(NBTTag.COLOR_BLOCK.getRef())) player.getInventory().remove(content);
+				if(ItemNBTUtil.hasTag(content, NBTTag.COLOR_BLOCK)) player.getInventory().remove(content);
 			}
 
-		}
-	}
-
-	@EventHandler
-	public void onMessage(MessageEvent event) {
-		PluginMessage message = event.getMessage();
-		List<String> strings = message.getStrings();
-
-		if(strings.size() < 1) return;
-		if(strings.get(0).equals("SET RANKED")) {
-			LeaderboardStatistic statistic = PixelParty.serverType == ServerType.NORMAL ?
-					LeaderboardStatistic.NORMAL_ELO : LeaderboardStatistic.HYPER_ELO;
-
-			LeaderboardManager.setDefaultStatistic(statistic);
-			ranked = true;
 		}
 	}
 
@@ -379,12 +374,6 @@ public class GameManager implements Listener {
 		for(Player player : Bukkit.getOnlinePlayers()) {
 			player.setExp(progress);
 		}
-	}
-
-	public void sendGameEnd() {
-		PluginMessage response = new PluginMessage();
-		response.writeString("GAME END");
-		response.send();
 	}
 
 	public void sendEloUpdateMessage(ELOMatch match) {

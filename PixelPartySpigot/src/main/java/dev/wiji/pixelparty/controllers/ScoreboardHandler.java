@@ -6,11 +6,8 @@ import dev.wiji.pixelparty.objects.PixelScoreboard;
 import dev.wiji.pixelparty.playerdata.PixelPlayer;
 import dev.wiji.pixelparty.util.MetaDataUtil;
 import dev.wiji.pixelparty.util.Misc;
-import net.minecraft.server.v1_8_R3.Scoreboard;
-import net.minecraft.server.v1_8_R3.ScoreboardTeam;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
-import org.bukkit.craftbukkit.v1_8_R3.scoreboard.CraftScoreboard;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
@@ -58,10 +55,16 @@ public class ScoreboardHandler implements Listener {
 				postGame.update();
 
 				if(previousState != game.gameState) {
+					if (game.gameState == GameManager.GameState.ENDING) {
+						postGame.reset();
+						registerGroupTeams(postGame.getScoreboard());
+					}
+
 					PixelScoreboard scoreboard = getScoreboard(game.gameState);
 
 					for(Player player : Bukkit.getOnlinePlayers()) {
 						scoreboard.send(player);
+						addPlayerToGroupTeams(player);
 					}
 				}
 
@@ -69,31 +72,48 @@ public class ScoreboardHandler implements Listener {
 			}
 		}.runTaskTimer(PixelParty.INSTANCE, 0, 5);
 
+		registerGroupTeams(Bukkit.getScoreboardManager().getMainScoreboard());
 
-		for(Group group : Group.values()) {
-			String prefix = group.getChatColor().toString();
+		registerGroupTeams(preGame.getScoreboard());
+		registerGroupTeams(inGame.getScoreboard());
+		registerGroupTeams(postGame.getScoreboard());
+	}
 
-			Team playerList = Bukkit.getScoreboardManager().getMainScoreboard().registerNewTeam(group.name());
-			playerList.setPrefix(ChatColor.translateAlternateColorCodes('&', prefix));
+	private static void registerGroupTeams(org.bukkit.scoreboard.Scoreboard scoreboard) {
+		for (Group group : Group.values()) {
+			if (scoreboard.getTeam(group.name()) != null) continue;
 
-			Team nameTags = preGame.getScoreboard().registerNewTeam(group.name());
-			nameTags.setPrefix(ChatColor.translateAlternateColorCodes('&', prefix));
+			Team team = scoreboard.registerNewTeam(group.name());
+
+			ChatColor bukkitColor = ChatColor.valueOf(group.getChatColor().name());
+
+			team.setPrefix(bukkitColor.toString());
+			team.setColor(bukkitColor);
 		}
+	}
+
+	private static void addPlayerToGroupTeams(Player player) {
+		PixelPlayer pixelPlayer = PixelPlayer.getPixelPlayer(player);
+		Group group = pixelPlayer.getGroup();
+
+		Team mainTeam = Bukkit.getScoreboardManager().getMainScoreboard().getTeam(group.name());
+		if (mainTeam != null) mainTeam.addPlayer(player);
+
+		addToTeamIfExists(preGame.getScoreboard(), group.name(), player);
+		addToTeamIfExists(inGame.getScoreboard(), group.name(), player);
+		addToTeamIfExists(postGame.getScoreboard(), group.name(), player);
+	}
+
+	private static void addToTeamIfExists(org.bukkit.scoreboard.Scoreboard scoreboard, String teamName, Player player) {
+		Team team = scoreboard.getTeam(teamName);
+		if (team != null) team.addPlayer(player);
 	}
 
 	@EventHandler
 	public void PlayerJoin(PlayerJoinEvent e) {
 		Player player = e.getPlayer();
 
-		PixelPlayer pixelPlayer = PixelPlayer.getPixelPlayer(player);
-		Group group = pixelPlayer.getGroup();
-
-
-		Team playerList = Bukkit.getScoreboardManager().getMainScoreboard().getTeam(group.name());
-		playerList.addPlayer(player);
-
-		Team nameTags = preGame.getScoreboard().getTeam(group.name());
-		nameTags.addPlayer(player);
+		addPlayerToGroupTeams(player);
 
 		PixelScoreboard scoreboard = getScoreboard(game.gameState);
 		scoreboard.send(player);
@@ -134,87 +154,82 @@ public class ScoreboardHandler implements Listener {
 	public List<String> getEndScoreboard() {
 		List<String> scoreboard = new ArrayList<>();
 		scoreboard.add(getDate());
+		scoreboard.add(" ");
 		scoreboard.add("Final Round: &e" + game.round + "&7/" + GameManager.MAX_ROUNDS);
 		scoreboard.add(game.alivePlayers.size() == 1 ? "Winner:" : "Winners:");
-		for(int i = 0; i < game.alivePlayers.size(); i++) {
-			if(i == 11) break;
 
-			scoreboard.add(" " + MetaDataUtil.getDisplayName(game.alivePlayers.get(i)));
+		int winnerCount = Math.min(game.alivePlayers.size(), 8);
+		for(int i = 0; i < winnerCount; i++) {
+			scoreboard.add("  " + MetaDataUtil.getDisplayName(game.alivePlayers.get(i)));
 		}
-		scoreboard.add("  ");
+
+		// Pad with empty lines to maintain consistent scoreboard size
+		// This prevents score positions from shifting and causing duplicate entries
+		for(int i = winnerCount; i < 3; i++) scoreboard.add("   " + " ".repeat(i));
+
+		scoreboard.add("    ");
 		scoreboard.add(getFooter());
 
 		return scoreboard;
 	}
 
 	public static void setupTeams() {
-		Scoreboard[] boards = {
-				((CraftScoreboard) inGame.getScoreboard()).getHandle(),
-				((CraftScoreboard) postGame.getScoreboard()).getHandle()
-		};
+		org.bukkit.scoreboard.Scoreboard[] boards = {inGame.getScoreboard(), postGame.getScoreboard()};
 
-		for(Scoreboard board : boards) {
-			board.createTeam("alive");
-
-			ScoreboardTeam alive = board.getTeam("alive");
+		for(org.bukkit.scoreboard.Scoreboard board : boards) {
+			Team alive = board.registerNewTeam("alive");
 			for(UUID alivePlayer : PixelParty.gameManager.alivePlayers) {
 				Player player = Bukkit.getPlayer(alivePlayer);
-				board.addPlayerToTeam(player.getName(), "alive");
+				if(player != null) alive.addEntry(player.getName());
 			}
 
 			alive.setCanSeeFriendlyInvisibles(true);
 
-			board.createTeam("dead");
-			ScoreboardTeam dead = board.getTeam("dead");
+			Team dead = board.registerNewTeam("dead");
 			dead.setCanSeeFriendlyInvisibles(true);
 		}
 	}
 
 	public static void setToAliveTeam(Player player) {
-		Scoreboard[] boards = {
-				((CraftScoreboard) inGame.getScoreboard()).getHandle(),
-				((CraftScoreboard) postGame.getScoreboard()).getHandle()
-		};
+		org.bukkit.scoreboard.Scoreboard[] boards = {inGame.getScoreboard(), postGame.getScoreboard()};
 
-		for(Scoreboard board : boards) {
-			board.addPlayerToTeam(player.getName(), "alive");
+		for(org.bukkit.scoreboard.Scoreboard board : boards) {
+			Team aliveTeam = board.getTeam("alive");
+			if(aliveTeam != null) aliveTeam.addEntry(player.getName());
 		}
 
 		PlayerManager.updatePlayers();
 	}
 
 	public static void setToDeadTeam(Player player) {
-		Scoreboard[] boards = {
-				((CraftScoreboard) inGame.getScoreboard()).getHandle(),
-				((CraftScoreboard) postGame.getScoreboard()).getHandle()
-		};
+		org.bukkit.scoreboard.Scoreboard[] boards = {inGame.getScoreboard(), postGame.getScoreboard()};
 
-		for(Scoreboard board : boards) {
-			ScoreboardTeam alive = board.getTeam("alive");
-			board.removePlayerFromTeam(player.getName(), alive);
-			board.addPlayerToTeam(player.getName(), "dead");
+		for(org.bukkit.scoreboard.Scoreboard board : boards) {
+			Team aliveTeam = board.getTeam("alive");
+			if(aliveTeam != null) aliveTeam.removeEntry(player.getName());
+
+			Team deadTeam = board.getTeam("dead");
+			if(deadTeam != null) deadTeam.addEntry(player.getName());
 		}
 
 		PlayerManager.updatePlayers();
 	}
 
 	public PixelScoreboard getScoreboard(GameManager.GameState state) {
-		switch(state) {
-			case LOBBY:
-				return preGame;
-			case INGAME:
-				return inGame;
-			case ENDING:
-				return postGame;
-			default:
-				return null;
-		}
+		return switch(state) {
+			case LOBBY -> preGame;
+			case INGAME -> inGame;
+			case ENDING -> postGame;
+		};
 	}
 
 	public String getDate() {
 		Format f = new SimpleDateFormat("MM/dd/yy");
 		String strDate = f.format(new Date());
-		return "&7" + strDate +  "  &8" + PixelParty.INSTANCE.getServerName() + " ";
+
+		String[] serverNameSplit = PixelParty.INSTANCE.getServerName().split("-");
+
+		return "&7" + strDate +  "  &8" + serverNameSplit[serverNameSplit.length - 1] + " ";
 	}
 
 	public String getFooter() {
